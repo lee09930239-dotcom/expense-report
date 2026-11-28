@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z';
+const APP_VER = '2026-11-28z2';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -314,6 +314,8 @@ function checks(){
     t.kosai.forEach((k,i) => { if (!k.guests || !k.reason) out.push(['bad', `交際 ${i+1}`, '交際相手、使用說明要填完整']); });
   }
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
+  files.forEach(f => { const d = (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
+  files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：到收據頁點開它，在「對應哪一筆明細」選計程車那筆']); });
   for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
     const x = t.items[i], y = t.items[j];
     if (x.date === y.date && x.category === y.category && x.subcategory === y.subcategory && !/タクシー|taxi/i.test(x.subcategory+y.subcategory) && nameNear(x.vendor||x.desc, y.vendor||y.desc) && (x.vendor||x.desc) && (y.vendor||y.desc))
@@ -402,9 +404,19 @@ function fileSheet(fid){
     ${field('文件種類', `<select class="i" id="dt">${Object.keys(DOC).map(k=>`<option value="${k}" ${a.doc_type===k?'selected':''}>${DOC[k][0]} ${DOC[k][1]}</option>`).join('')}</select>`)}
     <p class="mut">${[a.date, a.vendor, a.from&&a.to?a.from+'→'+a.to:'', a.amount?(a.currency||'JPY')+' '+a.amount:'', a.distance_km?a.distance_km+' km':'', a.t_number].filter(Boolean).map(esc).join('・')}</p>
     ${f.aiError?`<p class="mut" style="color:var(--bad)">${esc(f.aiError)}</p>`:''}
+    ${field('對應哪一筆明細（地圖、收據配錯時在這裡改）', `<select class="i" id="link"><option value="">（不對應）</option>${TRIP.items.map((it,i)=>`<option value="${i}" ${(it.fids||[]).includes(fid)?'selected':''}>#${i+1} ${esc(md(it.date||''))} ${esc(itemTime(it))} ${esc(it.desc||it.subcategory)} ${esc(it.currency&&it.currency!=='JPY'?it.currency+' '+it.amount:yen(it.amount))}</option>`).join('')}</select>`)}
     <div class="row"><a class="btn" href="${esc(f.url)}" target="_blank">開啟原檔</a><button class="btn" id="rr">🔄 重新讀取</button><button class="btn danger" id="del">刪除</button></div>
     <p><button class="btn pri w" id="ok">完成</button></p>`, () => {
-    $('#ok').onclick = () => { f.ai = f.ai||{}; f.ai.doc_type = $('#dt').value; save(); closeSheet(); render(); };
+    $('#ok').onclick = () => { f.ai = f.ai||{}; f.ai.doc_type = $('#dt').value;
+      const v = $('#link').value, cur = TRIP.items.findIndex(it => (it.fids||[]).includes(fid));
+      if (String(cur) !== v) {
+        // 從原本那筆拿掉；如果那筆只剩這個檔案、又是 AI 自動開的，就整筆刪掉（例如地圖被誤開成新明細）
+        TRIP.items.forEach(it => it.fids = (it.fids||[]).filter(x => x !== fid));
+        const target = v === '' ? null : TRIP.items[+v];
+        if (target) { target.fids.push(fid); if (f.ai.doc_type === 'route_search' && f.ai.distance_km && !target.km) target.km = f.ai.distance_km; }
+        TRIP.items = TRIP.items.filter(it => it === target || (it.fids||[]).length || !it._fromAI);
+      }
+      save(); closeSheet(); render(); };
     $('#rr').onclick = async () => { closeSheet(); await rereadFiles([fid]); };
     $('#del').onclick = async () => {
       if (!window.confirm('刪除這個檔案？')) return;
@@ -529,7 +541,15 @@ function applyAI(file){
   const items = TRIP.items;
   const same = it => a.from && it.from && normSt(it.from)===normSt(a.from) && normSt(it.to)===normSt(a.to);
   const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
-  if (a.doc_type === 'route_search') { const hit = items.filter(same); if (hit.length) { hit.forEach(it => { it.km = a.distance_km; it.fids.push(file.fid); }); return; } }
+  if (a.doc_type === 'route_search') {
+    const hit = items.filter(same); if (hit.length) { hit.forEach(it => { it.km = a.distance_km; it.fids.push(file.fid); }); return; }
+    // 計程車的地圖：同一天、還沒有地圖的計程車；起訖點有對到的優先
+    const taxis = items.filter(it => /タクシー/.test(it.subcategory||'') && it.date === a.date && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
+    const txt = it => (it.from||'') + (it.to||'') + (it.desc||'');
+    const t = taxis.find(it => (a.to && txt(it).includes(String(a.to).slice(0,2))) || (a.from && txt(it).includes(String(a.from).slice(0,2)))) || (taxis.length === 1 ? taxis[0] : null);
+    if (t) { t.fids.push(file.fid); if (a.distance_km && !t.km) t.km = a.distance_km; return; }
+    if (!RAIL.includes(a.subcategory||'')) return;   // 對不到就先不開新明細，到收據頁手動指定
+  }
   if (a.doc_type === 'ic_record') { const hit = items.find(it => same(it) && it.date===a.date); if (hit) { hit.fids.push(file.fid); return; } }
   if (['receipt','flight_ticket'].includes(a.doc_type)) {
     const hit = items.find(it => same(it) && !(it.fids||[]).some(x => ['receipt','flight_ticket'].includes(typeOf(x))));
