@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28r';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28s';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -252,39 +252,35 @@ ${allSub}
   };
   const send = m => UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent',
     { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+  // 型號輪流用：免費額度是「每個型號各自」算的。某個型號今天用完就記下來，改用下一個，不再重試浪費額度
   const cache = CacheService.getScriptCache();
-  let model = cache.get('gemini_model') || GEMINI_MODEL;
-  let res = send(model);
-  if (res.getResponseCode() === 400 && /thinking/i.test(res.getContentText())) {   // 舊型號不認得 thinkingLevel → 拿掉重送
-    delete body.generationConfig.thinkingConfig; res = send(model);
-  }
-  if (res.getResponseCode() === 404) {        // Google 會下架舊型號 → 用錯誤訊息建議的型號，或自動找最新的 flash
-    const hint = (res.getContentText().match(/use models\/([\w.-]+)/) || [])[1];
-    model = hint || pickModel_(key);
-    if (model) { res = send(model); if (res.getResponseCode() === 200) cache.put('gemini_model', model, 21600); }
-  }
-  // 503（太忙）/429（太頻繁）/500：等一下重試，還不行就換備用型號
-  for (let i = 0; i < 3 && [429, 500, 503].indexOf(res.getResponseCode()) >= 0; i++) {
-    const t = res.getContentText();
-    if (res.getResponseCode() === 429 && /PerDay|per day/i.test(t)) break;          // 每日額度用完 → 等也沒用
-    const d = +((t.match(/"retryDelay":\s*"(\d+)/) || [])[1] || 0);           // Google 告訴我們要等幾秒
-    Utilities.sleep(Math.min(45, Math.max(d, [3, 8, 15][i])) * 1000);
+  const out = quotaOut_();
+  const pool = [cache.get('gemini_model') || GEMINI_MODEL].concat(listModels_(key)).filter((m, i, arr) => m && arr.indexOf(m) === i && out.indexOf(m) < 0);
+  if (!pool.length) throw new Error('Gemini 今天所有型號的免費額度都用完了（台灣時間下午 4 點重置），之後再按「重新讀取」');
+  let res = null, model = null, lastErr = '';
+  for (let k = 0; k < pool.length && k < 8; k++) {
+    model = pool[k];
     res = send(model);
-  }
-  // 還是太忙 → 依序換其他 flash / flash-lite 型號（最多 3 個）
-  if ([429, 500, 503].indexOf(res.getResponseCode()) >= 0) {
-    const alts = listModels_(key).filter(m => m !== model).slice(0, 3);
-    for (let i = 0; i < alts.length; i++) {
-      res = send(alts[i]);
-      if (res.getResponseCode() === 200) { cache.put('gemini_model', alts[i], 1800); break; }
+    if (res.getResponseCode() === 400 && /thinking/i.test(res.getContentText())) { delete body.generationConfig.thinkingConfig; res = send(model); }
+    const c = res.getResponseCode(), t = res.getContentText();
+    if (c === 200) { cache.put('gemini_model', model, 21600); break; }
+    lastErr = c + '：' + t.slice(0, 160);
+    if (c === 404) continue;                                                  // 下架的型號 → 換下一個
+    if (c === 429 && /PerDay|per day/i.test(t)) { markQuotaOut_(model); continue; }   // 今天用完 → 記下來，換下一個
+    if (c === 429 || c === 503 || c === 500) {                                // 一分鐘太多／太忙 → 照指示等一次，再不行換下一個
+      const d = +((t.match(/"retryDelay":\s*"(\d+)/) || [])[1] || 0);
+      Utilities.sleep(Math.min(40, Math.max(d, 5)) * 1000);
+      res = send(model); if (res.getResponseCode() === 200) { cache.put('gemini_model', model, 21600); break; }
+      if (res.getResponseCode() === 429 && /PerDay|per day/i.test(res.getContentText())) markQuotaOut_(model);
+      continue;
     }
+    break;                                                                    // 其他錯誤（金鑰錯等）→ 不用換型號
   }
-  if (res.getResponseCode() !== 200) {
-    const t = res.getContentText();
-    if (res.getResponseCode() === 429 && /PerDay|per day/i.test(t)) throw new Error('Gemini 今天的免費額度用完了（台灣時間下午 4 點重置），之後再按「重新讀取」');
-    if (res.getResponseCode() === 429) throw new Error('Gemini 一分鐘內讀太多張了，稍等 1 分鐘再按「重新讀取」');
-    const busy = [429, 500, 503].indexOf(res.getResponseCode()) >= 0;
-    throw new Error((busy ? 'Gemini 目前太忙，請稍後按「重新讀取」' : 'Gemini ' + res.getResponseCode()) + '：' + res.getContentText().slice(0, 160));
+  if (!res || res.getResponseCode() !== 200) {
+    const c = res ? res.getResponseCode() : 0;
+    if (c === 429 && quotaOut_().length) throw new Error('Gemini 免費額度暫時用完（已換過 ' + quotaOut_().length + ' 個型號），稍後再按「重新讀取」');
+    if (c === 429) throw new Error('Gemini 一分鐘內讀太多張了，稍等 1 分鐘再按「重新讀取」');
+    throw new Error(([500, 503].indexOf(c) >= 0 ? 'Gemini 目前太忙，請稍後按「重新讀取」' : 'Gemini ' + lastErr));
   }
   const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
   const j = JSON.parse(txt);
@@ -307,6 +303,15 @@ function listModels_(key) {
   names.sort((a, b) => (ver(b) - ver(a)) || (a.indexOf('lite') - b.indexOf('lite')));
   c.put('gemini_models', JSON.stringify(names), 21600);
   return names;
+}
+// 今天（太平洋時間，= 台灣下午 4 點換日）額度用完的型號
+function quotaDay_() { return Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyyMMdd'); }
+function quotaOut_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('QUOTA_OUT_' + quotaDay_()) || '[]'); } catch (e) { return []; } }
+function markQuotaOut_(m) {
+  const pr = PropertiesService.getScriptProperties(), k = 'QUOTA_OUT_' + quotaDay_(), l = quotaOut_();
+  if (l.indexOf(m) < 0) l.push(m);
+  Object.keys(pr.getProperties()).forEach(x => { if (/^QUOTA_OUT_/.test(x) && x !== k) pr.deleteProperty(x); });
+  pr.setProperty(k, JSON.stringify(l));
 }
 function pickModel_(key, exclude) { return listModels_(key).filter(n => n !== exclude)[0] || null; }
 
