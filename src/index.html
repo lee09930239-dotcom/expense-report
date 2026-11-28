@@ -94,7 +94,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28d';
+const APP_VER = '2026-11-28e';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -287,12 +287,24 @@ function payHint(){
 function rFiles(){
   const f = TRIP.files;
   $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">收據照片、PDF、IC 卡畫面、Yahoo 路線、104 出差單${TRIP.kind==='overseas'?'、機票、BPM 海外機票飯店需求單':''}都可以丟，AI 會自動分類並填進明細。</p>
+   ${f.some(x=>x.aiError)?`<button class="btn w" id="rrall" style="margin-bottom:10px">🔄 重新讀取失敗的 ${f.filter(x=>x.aiError).length} 個檔案</button>`:''}
    <div id="upst" class="card hide"><div id="upmsg" class="mut"></div><div class="prog"><i id="upbar"></i></div></div>
    ${f.length ? `<div class="thumbs">${f.map(x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      return `<div class="thumb" data-f="${esc(x.fid)}"><div class="ty">${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||''))} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?'<span class="pill bad">AI 讀取失敗</span>':''}</div>`; }).join('')}</div>`
+       <div class="mut">${esc(md(a.date||''))} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; }).join('')}</div>`
      : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>'}`;
   $$('.thumb').forEach(el => el.onclick = () => fileSheet(el.dataset.f));
+  if ($('#rrall')) $('#rrall').onclick = () => rereadFiles(f.filter(x=>x.aiError).map(x=>x.fid));
+}
+async function rereadFiles(fids){
+  TAB='files'; render();
+  for (let i=0; i<fids.length; i++){
+    $('#upst').classList.remove('hide'); $('#upmsg').textContent = `AI 重新讀取 ${i+1}/${fids.length}`; $('#upbar').style.width = (i/fids.length*100)+'%';
+    try { await saveNow(); const r = await call('reread', {id:TRIP.id, fid:fids[i], kind:TRIP.kind}); TRIP.files = r.trip.files; if (r.file && r.file.ai) applyAI(r.file); }
+    catch(e){ toast(e.message, 4000); }
+  }
+  await saveNow().catch(e => toast(e.message)); render();
+  const bad = TRIP.files.filter(x=>x.aiError).length; toast(bad ? `還有 ${bad} 個失敗` : '全部讀取完成');
 }
 function fileSheet(fid){
   const f = TRIP.files.find(x=>x.fid===fid), a = f.ai||{};
@@ -300,9 +312,10 @@ function fileSheet(fid){
     ${field('文件種類', `<select class="i" id="dt">${Object.keys(DOC).map(k=>`<option value="${k}" ${a.doc_type===k?'selected':''}>${DOC[k][0]} ${DOC[k][1]}</option>`).join('')}</select>`)}
     <p class="mut">${[a.date, a.vendor, a.from&&a.to?a.from+'→'+a.to:'', a.amount?(a.currency||'JPY')+' '+a.amount:'', a.distance_km?a.distance_km+' km':'', a.t_number].filter(Boolean).map(esc).join('・')}</p>
     ${f.aiError?`<p class="mut" style="color:var(--bad)">${esc(f.aiError)}</p>`:''}
-    <div class="row"><a class="btn" href="${esc(f.url)}" target="_blank">開啟原檔</a><button class="btn danger" id="del">刪除</button></div>
+    <div class="row"><a class="btn" href="${esc(f.url)}" target="_blank">開啟原檔</a><button class="btn" id="rr">🔄 重新讀取</button><button class="btn danger" id="del">刪除</button></div>
     <p><button class="btn pri w" id="ok">完成</button></p>`, () => {
     $('#ok').onclick = () => { f.ai = f.ai||{}; f.ai.doc_type = $('#dt').value; save(); closeSheet(); render(); };
+    $('#rr').onclick = async () => { closeSheet(); await rereadFiles([fid]); };
     $('#del').onclick = async () => {
       if (!window.confirm('刪除這個檔案？')) return;
       try { await saveNow(); TRIP = (await call('deleteFile', {id:TRIP.id, fid})).trip; closeSheet(); render(); } catch(e){ toast(e.message); }
@@ -327,12 +340,14 @@ async function uploadFiles(list){
 }
 function toB64(file){
   return new Promise((res, rej) => {
+    const raw = () => { const fr = new FileReader(); fr.onload = () => res({data:fr.result.split(',')[1], mime:file.type || (/\.hei[cf]$/i.test(file.name)?'image/heic':'application/pdf')}); fr.onerror = rej; fr.readAsDataURL(file); };
+    if (/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) return raw();
     if (!file.type.startsWith('image/')) { const fr = new FileReader(); fr.onload = () => res({data:fr.result.split(',')[1], mime:file.type||'application/pdf'}); fr.onerror = rej; fr.readAsDataURL(file); return; }
     const img = new Image(); img.onload = () => {
       const k = Math.min(1, 1800/Math.max(img.width, img.height)), c = document.createElement('canvas');
       c.width = Math.round(img.width*k); c.height = Math.round(img.height*k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       res({data:c.toDataURL('image/jpeg', .85).split(',')[1], mime:'image/jpeg'}); URL.revokeObjectURL(img.src);
-    }; img.onerror = rej; img.src = URL.createObjectURL(file);
+    }; img.onerror = raw; img.src = URL.createObjectURL(file);
   });
 }
 const normSt = s => String(s||'').replace(/駅|\s/g,'').replace(/\(.*?\)|（.*?）/g,'');

@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28c';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28d';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-2.5-flash';
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -56,6 +56,7 @@ function api(action, payload, code) {
       case 'saveTrip':   return { ok: true, trip: saveTrip_(payload.trip) };
       case 'upload':     return upload_(payload);
       case 'deleteFile': return deleteFile_(payload);
+      case 'reread':     return reread_(payload);
       case 'rate':       return rate_(payload);
       case 'exportMeisai': return exportMeisai_(payload.id);
       case 'exportKosai':  return exportKosai_(payload.id);
@@ -159,6 +160,28 @@ function upload_(p) {
     return { ok: true, file: rec, trip: trip };
   } finally { lock.releaseLock(); }
 }
+function reread_(p) {
+  const blob = DriveApp.getFileById(p.fid).getBlob();
+  let ai = null, aiError = null;
+  try { ai = readDoc_(Utilities.base64Encode(blob.getBytes()), blob.getContentType(), p.kind); } catch (err) { aiError = String(err.message || err); }
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const trip = loadTrip_(p.id);
+    const f = (trip.files || []).find(x => x.fid === p.fid);
+    if (f) { f.ai = ai; f.aiError = aiError; }
+    writeTrip_(trip);
+    return { ok: true, file: f, trip: trip };
+  } finally { lock.releaseLock(); }
+}
+
+// 在 GAS 編輯器手動執行：檢查 Gemini 金鑰能不能用
+function testGemini() {
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!key) { Logger.log('未設定 GEMINI_API_KEY'); return; }
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
+  Logger.log('HTTP ' + r.getResponseCode() + '  可用型號：' + pickModel_(key) + '\n' + r.getContentText().slice(0, 300));
+}
+
 function deleteFile_(p) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
