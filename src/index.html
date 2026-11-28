@@ -19,12 +19,12 @@
   --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Microsoft JhengHei",sans-serif}
+html,body{margin:0;max-width:100%;overflow-x:hidden;overscroll-behavior-x:none;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Microsoft JhengHei",sans-serif}
 button,input,select,textarea{font:inherit;color:inherit}
-.bar{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;padding:calc(10px + var(--safe-t)) 16px 10px;display:flex;align-items:center;gap:10px;min-height:54px}
+.bar{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;padding:calc(14px + max(var(--safe-t),20px)) 16px 12px;display:flex;align-items:center;gap:10px;min-height:54px}
 .bar h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar .ib{background:none;border:0;color:#fff;font-size:22px;padding:4px 8px;border-radius:8px;cursor:pointer}
-.tabs{position:sticky;top:calc(54px + var(--safe-t));z-index:15;background:var(--bg);display:flex;gap:6px;padding:10px 16px;overflow-x:auto;scrollbar-width:none}
+.tabs{position:sticky;top:calc(64px + max(var(--safe-t),20px));z-index:15;background:var(--bg);display:flex;gap:6px;padding:10px 16px;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tab{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer;color:var(--mut)}
 .tab.on{background:var(--pri);border-color:var(--pri);color:#fff}
@@ -70,9 +70,11 @@ input.i,select.i,textarea.i{width:100%;padding:12px;border:1px solid var(--line)
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{flex:1;border:0;background:#fff;padding:12px;cursor:pointer}.seg button.on{background:var(--pri);color:#fff}
 .fab{position:fixed;right:16px;bottom:calc(18px + var(--safe-b));z-index:30;background:var(--acc);color:#fff;border:0;border-radius:999px;padding:16px 22px;font-size:16px;font-weight:600;box-shadow:0 6px 20px rgba(31,138,112,.35);cursor:pointer;display:flex;gap:8px;align-items:center}
 .sheet-bg{position:fixed;inset:0;background:rgba(10,20,30,.4);z-index:40;display:none}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;background:#fff;border-radius:18px 18px 0 0;max-height:92vh;overflow:auto;padding:8px 16px calc(20px + var(--safe-b));transform:translateY(100%);transition:transform .22s ease}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;background:#fff;border-radius:18px 18px 0 0;max-height:calc(100vh - max(var(--safe-t),20px) - 90px);max-height:calc(100dvh - max(var(--safe-t),20px) - 90px);overflow:auto;overflow-x:hidden;padding:8px 16px calc(20px + var(--safe-b));transform:translateY(100%);transition:transform .22s ease}
 .sheet.on{transform:none}.sheet .grab{width:40px;height:5px;border-radius:3px;background:#d5dbe2;margin:4px auto 10px}
-.sheet h2{font-size:18px;margin:4px 0 6px}
+.sheet h2{font-size:18px;margin:4px 40px 6px 0;overflow-wrap:anywhere}
+.sx{position:sticky;top:0;float:right;margin:-4px -6px 0 0;width:38px;height:38px;border-radius:50%;border:0;background:#eef1f5;font-size:18px;cursor:pointer;z-index:2}
+#app,.card,.thumb{min-width:0;overflow-wrap:anywhere}
 @media(min-width:700px){.sheet{left:50%;right:auto;bottom:auto;top:50%;width:560px;border-radius:18px;transform:translate(-50%,-40%);opacity:0;pointer-events:none;transition:.18s}.sheet.on{transform:translate(-50%,-50%);opacity:1;pointer-events:auto}}
 .prog{height:4px;background:#e6eaef;border-radius:2px;overflow:hidden;margin-top:8px}.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
 #toast{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:60;max-width:90vw;font-size:14px}
@@ -81,19 +83,19 @@ input.i,select.i,textarea.i{width:100%;padding:12px;border:1px solid var(--line)
 a{color:var(--acc)}
 .pv{height:120px;margin:-10px -10px 6px;border-radius:12px 12px 0 0;background:#e9edf2 center/cover no-repeat;display:grid;place-items:center;font-size:34px;color:#9aa6b2;overflow:hidden}
 .pv img{width:100%;height:100%;object-fit:contain}
-.bigpv{width:100%;max-height:55vh;object-fit:contain;border-radius:12px;background:#e9edf2;margin:6px 0}
+.bigpv{width:100%;max-height:42vh;object-fit:contain;border-radius:12px;background:#e9edf2;margin:6px 0}
 @keyframes spin{to{transform:rotate(360deg)}}
 .spin{width:16px;height:16px;border:2px solid #cfd6de;border-top-color:var(--acc);border-radius:50%;animation:spin .8s linear infinite;display:inline-block;flex:0 0 auto}
 .thumb.pend{border:1px dashed #b9c3ce;box-shadow:none;background:#fafbfc}
 .thumb.pend.err{border-color:var(--bad);background:var(--bad2)}
-.jobbar{position:sticky;top:calc(108px + var(--safe-t));z-index:14;margin:-4px 0 10px}
+.jobbar{position:sticky;top:calc(118px + max(var(--safe-t),20px));z-index:14;margin:-4px 0 10px}
 .selbar{position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;box-shadow:0 -4px 16px rgba(16,32,48,.12);padding:10px 16px calc(10px + var(--safe-b));display:flex;gap:8px;align-items:center}
 .selbar .c{flex:1;font-size:14px;color:var(--mut)}
 .ck{width:24px;height:24px;border-radius:7px;border:2px solid #c3cbd5;flex:0 0 auto;display:grid;place-items:center;color:#fff;font-size:14px;background:#fff}
 .picked .ck{background:var(--acc);border-color:var(--acc)}.picked{outline:2px solid var(--acc)}
 .tools{display:flex;justify-content:flex-end;margin:0 0 8px}
 .ver{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px;padding:10px 12px;border-radius:12px;background:#fff;box-shadow:var(--sh);font-size:13px;color:var(--mut)}
-.upd{position:sticky;top:calc(54px + var(--safe-t));z-index:16;background:#fff7e6;color:#8a5a00;padding:10px 16px;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.upd{position:sticky;top:calc(64px + max(var(--safe-t),20px));z-index:16;background:#fff7e6;color:#8a5a00;padding:10px 16px;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 </style>
 </head>
 <body>
@@ -107,7 +109,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28k';
+const APP_VER = '2026-11-28l';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -148,7 +150,7 @@ function bar(title, {back=null, edit=null}={}){
   $('#edit').classList.toggle('hide', !edit); $('#edit').onclick = edit;
 }
 function openSheet(html, bind){
-  const s = $('#sheet'); s.innerHTML = '<div class="grab"></div>' + html; $('#sbg').style.display='block';
+  const s = $('#sheet'); s.innerHTML = '<div class="grab"></div><button class="sx" onclick="closeSheet()" aria-label="關閉">✕</button>' + html; $('#sbg').style.display='block';
   requestAnimationFrame(() => s.classList.add('on')); bind && bind(s);
 }
 function closeSheet(){ $('#sheet').classList.remove('on'); $('#sbg').style.display='none'; }
@@ -251,7 +253,7 @@ function newTripSheet(){
 
 /* ===== 案件 ===== */
 async function openTrip(id){
-  try { TRIP = (await call('getTrip', {id})).trip; TRIP.items ||= []; TRIP.kosai ||= []; TRIP.files ||= []; viewTrip(); } catch(e){ toast(e.message); }
+  try { TRIP = (await call('getTrip', {id})).trip; TRIP.items ||= []; TRIP.kosai ||= []; TRIP.files ||= []; viewTrip(); tidyTrip(); } catch(e){ toast(e.message); }
 }
 function tabsDef(){ return [['check','檢查'],['files','收據'],['items','明細'],...(TRIP.hasKosai?[['kosai','交際']]:[]),['out','輸出']]; }
 function viewTrip(){
@@ -293,7 +295,7 @@ function checks(){
       else if (!rc) out.push(['bad', n, '需要領收書']);
       if (RAIL.includes(it.subcategory) && !it.km) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
-    if (it.currency && it.currency!=='JPY' && !it.rate) out.push(['bad', n, '缺匯率']);
+    if (it.currency && it.currency!=='JPY' && !it.rate) out.push(['warn', n, '匯率自動抓取中…（抓不到請到明細手動填）']);
   });
   if (t.kind==='overseas') {
     if (!t.items.some(it => it.subcategory==='飛行機(国際便)')) out.push(['bad','國際線機票','明細裡還沒有 飛行機(国際便)']);
@@ -340,7 +342,7 @@ function rFiles(){
    ${f.length ? `<div class="thumbs">${f.map(x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      const pk = SEL && SEL.kind==='files';
      return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||''))} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; }).join('')}</div>`
+       <div class="mut">${esc(md(a.date||''))}${a.time?' <b style="color:var(--ink)">'+esc(a.time)+'</b>':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; }).join('')}</div>`
      : (JOBS.length ? '' : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>')}`;
   const pk = SEL && SEL.kind==='files';
   $$('.thumb').forEach(el => el.onclick = () => {
@@ -382,7 +384,7 @@ async function rereadFiles(fids){
 function fileSheet(fid){
   const f = TRIP.files.find(x=>x.fid===fid), a = f.ai||{};
   openSheet(`<h2>${esc(f.name)}</h2>
-    <img class="bigpv" src="${esc(driveThumb(f.fid, 1000))}" alt="" onerror="this.src='${esc(f.thumb||'')}';this.onerror=null">
+    <img class="bigpv" id="bigpv" src="${esc(f.thumb||'')}" alt="">${(()=>{ setTimeout(async () => { try { const r = await call('thumb', {id:TRIP.id, fid:f.fid, w:1200}); const el = document.getElementById('bigpv'); if (el && r.data) el.src = r.data; } catch(e){} }, 0); return ''; })()}
     ${field('文件種類', `<select class="i" id="dt">${Object.keys(DOC).map(k=>`<option value="${k}" ${a.doc_type===k?'selected':''}>${DOC[k][0]} ${DOC[k][1]}</option>`).join('')}</select>`)}
     <p class="mut">${[a.date, a.vendor, a.from&&a.to?a.from+'→'+a.to:'', a.amount?(a.currency||'JPY')+' '+a.amount:'', a.distance_km?a.distance_km+' km':'', a.t_number].filter(Boolean).map(esc).join('・')}</p>
     ${f.aiError?`<p class="mut" style="color:var(--bad)">${esc(f.aiError)}</p>`:''}
@@ -402,8 +404,19 @@ $('#up').onchange = e => uploadFiles([...e.target.files]);
 const driveThumb = (fid, w=400) => `https://drive.google.com/thumbnail?id=${encodeURIComponent(fid)}&sz=w${w}`;
 function pvHtml(x){
   const isPdf = /pdf/i.test(x.mime||'') || /\.pdf$/i.test(x.name||'');
-  const src = x.thumb || driveThumb(x.fid);
-  return `<div class="pv"><img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${isPdf?'📄':'🖼'}'))"></div>`;
+  if (x.thumb) return `<div class="pv"><img src="${esc(x.thumb)}" alt=""></div>`;
+  thumbQ(x.fid);
+  return `<div class="pv" data-pv="${esc(x.fid)}">${isPdf?'📄':'<span class="spin"></span>'}</div>`;
+}
+const TQ = [], TQ_SEEN = new Set(); let TQ_RUN = 0;
+function thumbQ(fid){
+  if (TQ_SEEN.has(fid)) return; TQ_SEEN.add(fid); TQ.push(fid);
+  const run = async () => { TQ_RUN++; for (let f; (f = TQ.shift());) {
+    try { const r = await call('thumb', {id:TRIP.id, fid:f, w:320}); const rec = TRIP.files.find(x => x.fid === f);
+      if (r.data && rec) { rec.thumb = r.data; document.querySelectorAll(`[data-pv="${f}"]`).forEach(el => el.innerHTML = `<img src="${r.data}" alt="">`); }
+      else document.querySelectorAll(`[data-pv="${f}"]`).forEach(el => el.textContent = '🖼');
+    } catch(e){ document.querySelectorAll(`[data-pv="${f}"]`).forEach(el => el.textContent = '🖼'); } } TQ_RUN--; };
+  if (TQ_RUN < 3) run();
 }
 function makeThumb(file){
   return new Promise(res => {
@@ -465,7 +478,7 @@ async function uploadFiles(list){
   if (JOBS.filter(j => j.state==='up'||j.state==='prep').length === 0) {
     await Promise.all([worker(), worker(), worker(), worker(), worker()]);
     const errs = JOBS.filter(j => j.state==='err');
-    if (TRIP && TRIP.id === tripId) await saveNow().catch(e => toast(e.message));
+    if (TRIP && TRIP.id === tripId) { await saveNow().catch(e => toast(e.message)); tidyTrip(); }
     toast(errs.length ? `完成，但 ${errs.length} 個失敗（卡片上有原因，可重新上傳）` : `✓ ${JOB_TOTAL} 個檔案處理完成`, 4000);
     setTimeout(() => { JOBS = JOBS.filter(j => j.state!=='err'); JOB_TOTAL = JOBS.length; clearInterval(JOB_TIMER); JOB_TIMER = null; jobsRefresh(); }, errs.length ? 15000 : 0);
   }
@@ -508,12 +521,75 @@ function applyAI(file){
     const hit = items.find(it => same(it) && !(it.fids||[]).some(x => ['receipt','flight_ticket'].includes(typeOf(x))));
     if (hit) { Object.assign(hit, {amount:a.amount||hit.amount, category:a.category||hit.category, subcategory:a.subcategory||hit.subcategory, date:a.date||hit.date, dateEnd:a.date_end||a.date||hit.dateEnd, tnum:a.t_number||''}); hit.fids.push(file.fid); return; }
   }
+  if (['receipt','flight_ticket','hotel','ic_record'].includes(a.doc_type) && a.amount) {
+    const me = {date:a.date||TRIP.start, currency:a.currency||'JPY', amount:a.amount, time:a.time||'', vendor:a.vendor||'', desc:a.description||''};
+    const dup = items.find(it => isDup(it, me));
+    if (dup) { dup.fids.push(file.fid); dup.tnum ||= a.t_number||''; dup.time ||= a.time||''; dup.vendor ||= a.vendor||''; return; }
+  }
   if (['receipt','flight_ticket','hotel','ic_record','route_search'].includes(a.doc_type) && a.amount) {
     items.push({ category:a.category||'交通費', subcategory:a.subcategory||'', date:a.date||TRIP.start, dateEnd:a.date_end||a.date,
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
-      amount:a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', fids:[file.fid] });
+      amount:a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid] });
     if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:a.amount, total:a.people||'', tnum:a.t_number||''});
   }
+}
+
+/* ----- 外幣明細自動抓匯率（台灣銀行公開牌告，大概值；公司系統最後會再算） ----- */
+let RATE_BUSY = false;
+async function autoRates(){
+  if (RATE_BUSY || !TRIP) return; const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate);
+  if (!need.length) return; RATE_BUSY = true; let n = 0;
+  const memo = {};
+  for (const it of need) {
+    const k = it.currency + '|' + (it.date||'');
+    try { memo[k] ||= await call('rate', {from:it.currency, date:it.date}); if (memo[k].rate) { it.rate = memo[k].rate; it.rateSrc = memo[k].source + ' ' + memo[k].date; n++; } } catch(e){}
+  }
+  RATE_BUSY = false;
+  if (n) { await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（台灣銀行，大概值）`, 3500); }
+}
+// 同一天、同金額、同幣別的明細＝同一筆（例如收據＋刷卡單、同一張照片傳兩次）→ 合併
+function dupKey(it){ return [it.date||'', it.currency||'JPY', Math.round(+it.amount||0)].join('|'); }
+const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t||''); return m ? +m[1]*60 + +m[2] : null; };
+function nameNear(a, b){ a = String(a||'').replace(/\s/g,''); b = String(b||'').replace(/\s/g,''); if (!a || !b) return true;
+  for (let i=0; i+3<=a.length; i++) if (b.includes(a.slice(i, i+3))) return true; return false; }
+function isDup(x, y){
+  if (dupKey(x) !== dupKey(y)) return false;
+  const tx = mins(x.time), ty = mins(y.time);
+  if (tx != null && ty != null) return Math.abs(tx - ty) <= 30;
+  return nameNear(x.vendor || x.desc, y.vendor || y.desc);
+}
+function mergeDupItems(){
+  if (!TRIP) return 0; const seen = {}, keep = []; let n = 0;
+  for (const it of TRIP.items) {
+    const a = +it.amount && keep.find(o => isDup(o, it));
+    if (a) { a.fids = [...new Set([...(a.fids||[]), ...(it.fids||[])])]; a.km ||= it.km; a.rate ||= it.rate; a.tnum ||= it.tnum; n++; continue; }
+    keep.push(it);
+  }
+  TRIP.items = keep;
+  const ks = {}; TRIP.kosai = (TRIP.kosai||[]).filter(x => { const k = (x.date||'') + '|' + Math.round(+x.amount||0); if (+x.amount && ks[k]) { n++; return false; } ks[k] = 1; return true; });
+  return n;
+}
+// 舊檔沒有時間／裁切資料 → 背景補讀一次（只補欄位，不動已整理好的明細）
+let BACKFILL = false;
+async function backfillFiles(){
+  if (BACKFILL || !TRIP) return; const tid = TRIP.id;
+  const need = TRIP.files.filter(f => f.ai && !f.aiError && !('time' in f.ai) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  if (!need.length) return; BACKFILL = true; let done = 0;
+  toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
+  const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
+    try { const r = await call('reread', {id:tid, fid:f.fid, kind:TRIP.kind}); if (!TRIP || TRIP.id !== tid) return;
+      const n = r.trip.files.find(x => x.fid === f.fid);
+      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {time:n.ai.time||null, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
+        TRIP.items.forEach(it => { if ((it.fids||[]).includes(f.fid)) { it.time ||= f.ai.time||''; it.vendor ||= f.ai.vendor||''; } }); }
+    } catch(e){} done++; } };
+  await Promise.all([w(), w(), w(), w(), w()]); BACKFILL = false;
+  if (TRIP && TRIP.id === tid) { await saveNow().catch(()=>{}); const m = mergeDupItems(); if (m) await saveNow().catch(()=>{}); render(); toast(`✓ 時間補好了${m?`，另合併 ${m} 筆重複`:''}`, 3500); }
+}
+async function tidyTrip(){
+  const pending = TRIP.files.some(f => f.ai && !f.aiError && !('time' in f.ai) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const n = pending ? 0 : mergeDupItems();   // 還沒補到時間就先不合併，免得把同價的兩趟計程車併在一起
+  if (n) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${n} 筆重複的明細（同日期・同金額）`, 4000); }
+  autoRates(); backfillFiles();
 }
 
 /* ----- 明細 ----- */
@@ -527,7 +603,7 @@ function rItems(c){
   $('#app').innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="mut">合計</div><div class="big">${yen(c.total)}</div></div><div class="mut" style="text-align:right">${it.length}/17 列<br>${c.km.toFixed(1)} km</div></div>
    <div class="grid">${it.map((x,i) => { const n = (x.fids||[]).length;
      return `<div class="card item" data-i="${i}"><div class="ic">${CAT_IC[x.category]||'🧾'}</div>
-      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date))}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}</span>
+      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date))}${x.time?' '+esc(x.time):''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
       <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:''}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
       <div class="a">${yen(jpy(x))}</div></div>`; }).join('')}</div>
    ${it.length?'':'<div class="card empty">還沒有明細<br>上傳收據會自動產生，也可以手動新增</div>'}
@@ -551,7 +627,7 @@ function itemSheet(i, isNew){
     ['#fr','#to','#d1','#s'].forEach(s => $(s).addEventListener('change', yh)); yh();
     if (ov) $('#getrate').onclick = async () => {
       const cu = $('#cu').value.trim().toUpperCase(); if (!cu || cu==='JPY') return toast('先填幣別，例如 TWD、USD');
-      try { const r = await call('rate', {from:cu, date:$('#d1').value}); $('#rt').value = r.rate; toast(`參考匯率 ${r.rate}（${r.date}）。公司指定匯率不同時請改`, 5000); } catch(e){ toast(e.message); }
+      try { const r = await call('rate', {from:cu, date:$('#d1').value}); $('#rt').value = r.rate; toast(`參考匯率 ${r.rate}（${r.source} ${r.date}）`, 5000); } catch(e){ toast(e.message); }
     };
     $('#ok').onclick = () => {
       Object.assign(x, {category:$('#c').value, subcategory:$('#s').value, date:$('#d1').value, dateEnd:$('#d2').value, from:$('#fr').value.trim(), to:$('#to').value.trim(),
@@ -761,6 +837,8 @@ async function buildSubmitPdf(log){
   for (let i=0; i<TRIP.items.length; i++){
     const it = TRIP.items[i];
     const ev = (it.fids||[]).map(fileById).filter(Boolean).sort((a,b) => (order[(a.ai||{}).doc_type]??9) - (order[(b.ai||{}).doc_type]??9));
+    { const seen = new Set(); for (let j = ev.length-1; j >= 0; j--) { const x = ev[j].ai||{};   // 同一張照片傳兩次 → PDF 只放一次
+        const k = x.time ? [x.doc_type, x.date, x.time, x.amount].join('|') : ev[j].fid; if (seen.has(k)) { used.add(ev[j].fid); ev.splice(j, 1); } else seen.add(k); } }
     if (!ev.length) continue;
     log(`#${i+1} ${it.desc||it.subcategory}`);
     const imgs = []; for (const f of ev) { used.add(f.fid); for (const c of await canv(f)) imgs.push(c); }

@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28k';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28l';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -64,6 +64,7 @@ function api(action, payload, code) {
       case 'exportKosai':  return exportKosai_(payload.id);
       case 'exportMeisaiPdf': return exportMeisaiPdf_(payload.id);
       case 'getFile':    return getFile_(payload);
+      case 'thumb':      return thumb_(payload);
       case 'savePdf':    return savePdf_(payload);
       default: return { ok: false, error: 'unknown action ' + action };
     }
@@ -218,6 +219,7 @@ function readDoc_(b64, mime, kind) {
  "doc_type": "receipt|ic_record|route_search|trip_form|hotel_flight_request|flight_ticket|hotel|other",
  "date": "YYYY-MM-DD 使用日/乘車日/入住日",
  "date_end": "YYYY-MM-DD 退房日等，沒有就同 date",
+ "time": "HH:MM 收據／刷卡單上的時間（24 小時制），沒有填 null",
  "vendor": "店名或公司",
  "amount": 數字(含稅總額, 原幣),
  "currency": "JPY 或其他 ISO 代碼",
@@ -299,12 +301,41 @@ function listModels_(key) {
 function pickModel_(key, exclude) { return listModels_(key).filter(n => n !== exclude)[0] || null; }
 
 /* ---------- 匯率（參考用，ECB 資料） ---------- */
+// 匯率：台灣銀行公開牌告（即期買賣中間價）→ 換算成「1 外幣 = ? 日圓」。查不到再用 open.er-api.com
 function rate_(p) {
-  const url = 'https://api.frankfurter.app/' + (p.date || 'latest') + '?from=' + encodeURIComponent(p.from) + '&to=JPY';
-  const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-  if (res.getResponseCode() !== 200) return { ok: false, error: '匯率查詢失敗' };
-  const j = JSON.parse(res.getContentText());
-  return { ok: true, rate: j.rates.JPY, date: j.date, source: 'ECB (frankfurter.app)' };
+  const from = String(p.from || '').toUpperCase();
+  if (!from || from === 'JPY') return { ok: true, rate: 1, date: p.date || '', source: '' };
+  const cache = CacheService.getScriptCache(), ck = 'rate_' + from + '_' + (p.date || 'latest');
+  const hit = cache.get(ck); if (hit) return JSON.parse(hit);
+  let out = null;
+  try { out = botRate_(from, p.date); } catch (e) {}
+  if (!out) {
+    const res = UrlFetchApp.fetch('https://open.er-api.com/v6/latest/' + encodeURIComponent(from), { muteHttpExceptions: true });
+    if (res.getResponseCode() === 200) { const j = JSON.parse(res.getContentText()); if (j.rates && j.rates.JPY) out = { ok: true, rate: round_(j.rates.JPY), date: (j.time_last_update_utc || '').slice(5, 16), source: 'open.er-api.com（最新）' }; }
+  }
+  if (!out) return { ok: false, error: '匯率查詢失敗，請手動輸入' };
+  cache.put(ck, JSON.stringify(out), 21600);
+  return out;
+}
+function round_(x) { return Math.round(x * 10000) / 10000; }
+function botRate_(from, date) {
+  // 遇到假日往前找，最多 7 天
+  let d = date ? new Date(date + 'T12:00:00+08:00') : new Date();
+  for (let i = 0; i < 7; i++, d = new Date(d.getTime() - 864e5)) {
+    const ds = Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd');
+    const res = UrlFetchApp.fetch('https://rate.bot.com.tw/xrt/flcsv/0/' + ds, { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) continue;
+    const rows = Utilities.parseCsv(res.getContentText('UTF-8'));
+    const mid = cur => {
+      const r = rows.find(x => (x[0] || '').trim() === cur); if (!r) return null;
+      const b = r.indexOf('本行買入'), s = r.indexOf('本行賣出');
+      const buy = parseFloat(r[b + 2]), sell = parseFloat(r[s + 2]);   // 即期
+      return buy > 0 && sell > 0 ? (buy + sell) / 2 : null;
+    };
+    const jpy = mid('JPY'), x = from === 'TWD' ? 1 : mid(from);
+    if (jpy && x) return { ok: true, rate: round_(x / jpy), date: ds, source: '台灣銀行 即期中間價' };
+  }
+  return null;
 }
 
 /* ---------- 輸出：出張旅費明細表 ---------- */
@@ -327,7 +358,33 @@ function getFile_(p) {
   const trip = loadTrip_(p.id);
   if (!(trip.files || []).some(f => f.fid === p.fid)) throw new Error('檔案不屬於這個案件');
   const blob = DriveApp.getFileById(p.fid).getBlob();
+  if (/hei[cf]/i.test(blob.getContentType() + (blob.getName() || ''))) {
+    const t = driveThumb_(p.fid, 2200); if (t) return { ok: true, data: Utilities.base64Encode(t.getBytes()), mime: 'image/jpeg' };
+  }
   return { ok: true, data: Utilities.base64Encode(blob.getBytes()), mime: blob.getContentType() };
+}
+
+// Google Drive 產生的縮圖（HEIC / PDF 也有）
+function driveThumb_(fid, w) {
+  const f = Drive.Files.get(fid, { fields: 'thumbnailLink' });
+  if (!f.thumbnailLink) return null;
+  const url = f.thumbnailLink.replace(/=s\d+$/, '') + '=s' + w;
+  const res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  return res.getResponseCode() === 200 ? res.getBlob() : null;
+}
+function thumb_(p) {
+  const trip = loadTrip_(p.id);
+  const rec = (trip.files || []).find(f => f.fid === p.fid);
+  if (!rec) throw new Error('檔案不屬於這個案件');
+  const w = Math.min(+p.w || 320, 1600);
+  const t = driveThumb_(p.fid, w);
+  if (!t) return { ok: true, data: '' };
+  const data = 'data:image/jpeg;base64,' + Utilities.base64Encode(t.getBytes());
+  if (w <= 400 && !rec.thumb && data.length < 60000) {      // 小縮圖存起來，下次不用再抓
+    const lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try { const t2 = loadTrip_(p.id); const r2 = t2.files.find(f => f.fid === p.fid); if (r2) { r2.thumb = data; writeTrip_(t2); } } finally { lock.releaseLock(); }
+  }
+  return { ok: true, data: data };
 }
 
 // 存提交用 PDF 到出差資料夾
