@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28o';
+const APP_VER = '2026-11-28p';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -572,7 +572,7 @@ function isDup(x, y){
   const taxi = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||''));
   if (!taxi && nameNear(x.vendor || x.desc, y.vendor || y.desc) && (x.vendor || x.desc) && (y.vendor || y.desc)) return true;
   const tx = mins(x.time), ty = mins(y.time);
-  if (tx != null && ty != null) return Math.abs(tx - ty) <= 30;
+  if (tx != null && ty != null) return Math.abs(tx - ty) <= 10;
   if (x.km && y.km && +x.km !== +y.km) return false;
   return nameNear(x.vendor || x.desc, y.vendor || y.desc);
 }
