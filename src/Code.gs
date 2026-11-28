@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28h';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28i';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -152,7 +152,8 @@ function upload_(p) {
   file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   let ai = null, aiError = null;
   try { ai = readDoc_(p.data, p.mime, p.kind); } catch (err) { aiError = String(err.message || err); }
-  const rec = { fid: file.getId(), name: p.name, mime: p.mime, url: file.getUrl(), at: new Date().toISOString(), ai: ai, aiError: aiError };
+  const thumb = (p.thumb && p.thumb.length < 60000) ? p.thumb : '';   // 小縮圖（約 10KB）給畫面顯示
+  const rec = { fid: file.getId(), name: p.name, mime: p.mime, url: file.getUrl(), at: new Date().toISOString(), thumb: thumb, ai: ai, aiError: aiError };
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const trip = loadTrip_(p.id);
