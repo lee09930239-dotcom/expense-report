@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z9d';
+const APP_VER = '2026-11-28z9e';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -793,6 +793,7 @@ function dropEmptyShells(){
   return n0 - TRIP.items.length;
 }
 async function tidyTrip(){
+  { let d = 0; TRIP.items.forEach(it => { const u = [...new Set(it.fids||[])]; if (u.length !== (it.fids||[]).length) { it.fids = u; d++; } }); if (d) await saveNow().catch(()=>{}); }
   { const e = dropEmptyShells(); if (e) { await saveNow().catch(()=>{}); render(); toast(`已刪除 ${e} 筆沒有附檔的重複明細`, 4000); } }
   if (fixYears()) { await saveNow().catch(()=>{}); render(); }
   if (clearRouteAmounts()) { await saveNow().catch(()=>{}); render(); }
@@ -828,9 +829,9 @@ function rItems(c){
 // 明細的時間：自己有就用，沒有就拿附檔 AI 讀到的乘車／開票時間
 function itemTime(x){ if (x.time) return x.time; for (const fid of (x.fids||[])) { const f = TRIP.files.find(y => y.fid === fid); if (f && f.ai && f.ai.time) return f.ai.time; } return ''; }
 function evidenceHtml(x){
-  const fs = (x.fids||[]).map(fid => TRIP.files.find(y => y.fid === fid)).filter(Boolean);
+  const fs = [...new Set(x.fids||[])].map(fid => TRIP.files.find(y => y.fid === fid)).filter(Boolean);
   if (!fs.length) return '<p class="mut">沒有附檔</p>';
-  return `<div class="thumbs" style="margin:6px 0 10px">${fs.map(f => { const a = f.ai||{}; return `<div class="thumb" data-ef="${esc(f.fid)}">${pvHtml(f)}<div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div></div>`; }).join('')}</div>`;
+  return `<div class="thumbs" style="margin:6px 0 10px">${fs.map(f => { const a = f.ai||{}; return `<div class="thumb" data-ef="${esc(f.fid)}" style="position:relative"><button class="btn danger" data-rmf="${esc(f.fid)}" style="position:absolute;top:6px;right:6px;z-index:2;min-height:36px;padding:4px 10px">刪除</button>${pvHtml(f)}<div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div></div>`; }).join('')}</div>`;
 }
 function itemSheet(i, isNew){
   const x = TRIP.items[i], ov = TRIP.kind==='overseas';
@@ -851,6 +852,10 @@ function itemSheet(i, isNew){
       else $('#yh').innerHTML = ''; };
     $('#c').onchange = () => { $('#s').innerHTML = SUBCATS[$('#c').value].map(o=>`<option>${esc(o)}</option>`).join(''); $('#tr').classList.toggle('hide', $('#c').value!=='交通費'); yh(); };
     ['#fr','#to','#d1','#s'].forEach(s => $(s).addEventListener('change', yh)); yh();
+    $$('[data-rmf]').forEach(b => b.onclick = async ev => { ev.stopPropagation();
+      if (!window.confirm('刪除這張附檔？（移到 Google Drive 垃圾桶）')) return;
+      const fid = b.dataset.rmf; x.fids = (x.fids||[]).filter(y => y !== fid); b.closest('.thumb').style.display = 'none';
+      await delFilesNow([fid]); });
     $$('[data-ef]').forEach(el => el.onclick = () => { const f = TRIP.files.find(y => y.fid === el.dataset.ef); if (f) window.open(f.url, '_blank'); });
     if (ov) $('#getrate').onclick = async () => {
       const cu = $('#cu').value.trim().toUpperCase(); if (!cu || cu==='JPY') return toast('先填幣別，例如 TWD、USD');
