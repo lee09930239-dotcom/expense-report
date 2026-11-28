@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28g';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28h';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -253,9 +253,13 @@ ${allSub}
     Utilities.sleep([2000, 5000, 9000][i]);
     res = send(model);
   }
+  // 還是太忙 → 依序換其他 flash / flash-lite 型號（最多 3 個）
   if ([429, 500, 503].indexOf(res.getResponseCode()) >= 0) {
-    const alt = pickModel_(key, model);
-    if (alt) res = send(alt);
+    const alts = listModels_(key).filter(m => m !== model).slice(0, 3);
+    for (let i = 0; i < alts.length; i++) {
+      res = send(alts[i]);
+      if (res.getResponseCode() === 200) { cache.put('gemini_model', alts[i], 1800); break; }
+    }
   }
   if (res.getResponseCode() !== 200) {
     const busy = [429, 500, 503].indexOf(res.getResponseCode()) >= 0;
@@ -267,16 +271,22 @@ ${allSub}
   return j;
 }
 
-function pickModel_(key, exclude) {
+// 可用的 flash 系列，新到舊（同版本 flash 優先於 flash-lite）
+function listModels_(key) {
+  const c = CacheService.getScriptCache(), hit = c.get('gemini_models');
+  if (hit) return JSON.parse(hit);
   const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) return null;
+  if (r.getResponseCode() !== 200) return [];
   const names = (JSON.parse(r.getContentText()).models || [])
     .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
     .map(m => m.name.replace('models/', ''))
-    .filter(n => n !== exclude && (/^gemini-[\d.]+-flash(-lite)?(-latest)?$/.test(n) || n === 'gemini-flash-latest'));
-  names.sort((a, b) => (parseFloat(b.split('-')[1]) || 99) - (parseFloat(a.split('-')[1]) || 99));
-  return names[0] || null;
+    .filter(n => /^gemini-[\d.]+-flash(-lite)?$/.test(n));
+  const ver = n => parseFloat(n.split('-')[1]) || 0;
+  names.sort((a, b) => (ver(b) - ver(a)) || (a.indexOf('lite') - b.indexOf('lite')));
+  c.put('gemini_models', JSON.stringify(names), 21600);
+  return names;
 }
+function pickModel_(key, exclude) { return listModels_(key).filter(n => n !== exclude)[0] || null; }
 
 /* ---------- 匯率（參考用，ECB 資料） ---------- */
 function rate_(p) {
