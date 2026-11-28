@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28q';
+const APP_VER = '2026-11-28r';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -320,7 +320,9 @@ function checks(){
   const okN = out.filter(o=>o[0]!=='bad').length;
   return {list:out, km, total, pct: out.length ? Math.round(okN/out.length*100) : 0};
 }
-const jpy = it => (it.currency && it.currency!=='JPY') ? Math.round((+it.amount||0)*(+it.rate||0)) : (+it.amount||0);
+const jpy = it => (it.currency && it.currency!=='JPY') ? (+it.jpyFixed || Math.round((+it.amount||0)*(+it.rate||0))) : (+it.amount||0);
+// 單據上有實際日圓金額 → 用實際值，匯率倒算回來（明細表的匯率欄也會一致）
+function setActualYen(it, y){ if (!(+y > 0) || !it.currency || it.currency === 'JPY' || !(+it.amount > 0)) return; it.jpyFixed = Math.round(+y); it.rate = Math.round(+y / +it.amount * 10000) / 10000; it.rateSrc = '單據實際日圓'; }
 function rCheck(c){
   const t = TRIP, bad = c.list.filter(x=>x[0]==='bad');
   $('#app').innerHTML = `<div class="grid">
@@ -531,14 +533,16 @@ function applyAI(file){
   }
   if (['receipt','flight_ticket','hotel','ic_record'].includes(a.doc_type) && a.amount) {
     const me = {date:a.date||TRIP.start, currency:a.currency||'JPY', amount:a.amount, time:a.time||'', vendor:a.vendor||'', desc:a.description||''};
-    const dup = items.find(it => isDup(it, me));
-    if (dup) { dup.fids.push(file.fid); dup.tnum ||= a.t_number||''; dup.time ||= a.time||''; dup.vendor ||= a.vendor||''; return; }
+    const dup = items.find(it => isDup(it, me)) || ((me.currency === 'JPY') && items.find(it => it.currency && it.currency !== 'JPY' && it.date === me.date && !/タクシー|taxi/i.test(it.subcategory||'') && nameNear(it.vendor||it.desc, me.vendor||me.desc)));
+    if (dup && me.currency === 'JPY' && dup.currency !== 'JPY') { dup.fids.push(file.fid); setActualYen(dup, me.amount); return; }
+    if (dup) { dup.fids.push(file.fid); dup.tnum ||= a.t_number||''; dup.time ||= a.time||''; dup.vendor ||= a.vendor||''; setActualYen(dup, a.amount_jpy); return; }
   }
   if (['receipt','flight_ticket','hotel','ic_record','route_search'].includes(a.doc_type) && a.amount) {
     items.push({ category:a.category||'交通費', subcategory:a.subcategory||'', date:a.date||TRIP.start, dateEnd:a.date_end||a.date,
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
       amount:a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid] });
-    if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:a.amount, total:a.people||'', tnum:a.t_number||''});
+    setActualYen(items[items.length-1], a.amount_jpy);
+    if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||''});
   }
 }
 
@@ -554,7 +558,7 @@ async function getRate(cur, date){
   return {error: why};
 }
 async function autoRates(){
-  if (RATE_BUSY || !TRIP) return; const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate);
+  if (RATE_BUSY || !TRIP) return; const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate && !it.jpyFixed);
   if (!need.length) return; RATE_BUSY = true; let n = 0, err = '';
   const memo = {};
   for (const it of need) {
@@ -563,7 +567,7 @@ async function autoRates(){
     if (memo[k].rate) { it.rate = memo[k].rate; it.rateSrc = memo[k].source + ' ' + (memo[k].date||''); n++; } else err = memo[k].error;
   }
   RATE_BUSY = false;
-  if (n) { await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（${memo[Object.keys(memo)[0]].source}，大概值）`, 3500); }
+  if (n) { syncKosai(); await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（${memo[Object.keys(memo)[0]].source}，大概值）`, 3500); }
   else if (err) toast('匯率抓不到：' + err, 6000);
 }
 // 同一天、同金額、同幣別的明細＝同一筆（例如收據＋刷卡單、同一張照片傳兩次）→ 合併
@@ -581,6 +585,11 @@ function isDup(x, y){
     if (isHotel(x) && isHotel(y) && overlap(x, y)) return true;
     if (x.date === y.date && nameNear(x.vendor || x.desc, y.vendor || y.desc)) return true;
   }
+  // 同一天同一家店：一張外幣收據＋一張日圓刷卡單（刷卡匯率和牌告不同，金額可能差 5% 以上）
+  if (!taxiXY && x.date === y.date && (x.currency||'JPY') !== (y.currency||'JPY') && ((x.currency||'JPY') === 'JPY' || (y.currency||'JPY') === 'JPY')
+      && (x.vendor||x.desc) && (y.vendor||y.desc) && nameNear(x.vendor || x.desc, y.vendor || y.desc)) {
+    const a = jpy(x), b = jpy(y); if (!a || !b || Math.abs(a - b) <= Math.max(a, b) * 0.15) return true;
+  }
   if (dupKey(x) !== dupKey(y)) return false;
   // 餐廳等：收據（點餐時間）和刷卡單（結帳時間）可能差 1～2 小時 → 店名一樣就算同一筆；計程車才看時間
   const taxi = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||''));
@@ -594,7 +603,12 @@ function mergeDupItems(){
   if (!TRIP) return 0; const seen = {}, keep = []; let n = 0;
   for (const it of TRIP.items) {
     const a = +it.amount && keep.find(o => isDup(o, it));
-    if (a) { a.fids = [...new Set([...(a.fids||[]), ...(it.fids||[])])]; a.km ||= it.km; a.rate ||= it.rate; a.tnum ||= it.tnum; n++; continue; }
+    if (a) {
+      // 留外幣那筆當主體，日圓那筆當「實際扣款額」
+      if ((a.currency||'JPY') === 'JPY' && it.currency && it.currency !== 'JPY') { const y = a.amount; ['category','subcategory','desc','date','dateEnd','amount','currency','rate','vendor','time','from','to'].forEach(k => { if (it[k] != null && it[k] !== '') a[k] = it[k]; }); setActualYen(a, y); }
+      else if (a.currency && a.currency !== 'JPY' && (it.currency||'JPY') === 'JPY') setActualYen(a, it.amount);
+      if (it.jpyFixed && !a.jpyFixed) { a.jpyFixed = it.jpyFixed; a.rate = it.rate; a.rateSrc = it.rateSrc; }
+      a.fids = [...new Set([...(a.fids||[]), ...(it.fids||[])])]; a.km ||= it.km; a.rate ||= it.rate; a.tnum ||= it.tnum; n++; continue; }
     keep.push(it);
   }
   TRIP.items = keep;
@@ -605,26 +619,34 @@ function mergeDupItems(){
 let BACKFILL = false, BF_DONE = false;
 async function backfillFiles(){
   if (BACKFILL || !TRIP) return; const tid = TRIP.id;
-  const need = TRIP.files.filter(f => f.ai && !f.aiError && !('time' in f.ai) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const need = TRIP.files.filter(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !('amount_jpy' in f.ai))) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
   BACKFILL = true; let done = 0;
   toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
   const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
     try { const r = await call('reread', {id:tid, fid:f.fid, kind:TRIP.kind}); if (!TRIP || TRIP.id !== tid) return;
       const n = r.trip.files.find(x => x.fid === f.fid);
-      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {time:n.ai.time||null, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
-        TRIP.items.forEach(it => { if ((it.fids||[]).includes(f.fid)) { it.time ||= f.ai.time||''; it.vendor ||= f.ai.vendor||''; } }); }
+      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {time:n.ai.time||null, amount_jpy:n.ai.amount_jpy||null, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
+        TRIP.items.forEach(it => { if ((it.fids||[]).includes(f.fid)) { it.time ||= f.ai.time||''; it.vendor ||= f.ai.vendor||''; setActualYen(it, f.ai.amount_jpy); } }); }
       else if (r.file && r.file.aiError) bfErr = r.file.aiError;
     } catch(e){ bfErr = e.message; } done++; } };
   let bfErr = '';
   await Promise.all([w(), w(), w(), w(), w()]); BACKFILL = false; BF_DONE = true;
   if (bfErr) toast('補讀時間有部分失敗：' + String(bfErr).slice(0, 80), 6000);
-  if (TRIP && TRIP.id === tid) { await saveNow().catch(()=>{}); const m = mergeDupItems(); if (m) await saveNow().catch(()=>{}); render(); toast(`✓ 時間補好了${m?`，另合併 ${m} 筆重複`:''}`, 3500); }
+  if (TRIP && TRIP.id === tid) { await saveNow().catch(()=>{}); const m = mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); toast(`✓ 時間補好了${m?`，另合併 ${m} 筆重複`:''}`, 3500); }
+}
+// 交際費内訳書的金額（円）跟著明細的日圓金額走（有實際日圓就用實際）
+function syncKosai(){
+  let ch = 0;
+  (TRIP.kosai||[]).forEach(k => { const it = TRIP.items.find(x => x.category === '交際費' && x.date === k.date && nameNear(x.vendor||x.desc, k.place));
+    if (it && jpy(it) && Math.round(+k.amount) !== jpy(it)) { k.amount = jpy(it); ch++; } });
+  return ch;
 }
 async function tidyTrip(){
-  const pending = TRIP.files.some(f => f.ai && !f.aiError && !('time' in f.ai) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const pending = TRIP.files.some(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !('amount_jpy' in f.ai))) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   const n = pending ? 0 : mergeDupItems();   // 還沒補到時間就先不合併，免得把同價的兩趟計程車併在一起
-  if (n) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${n} 筆重複的明細（同日期・同金額）`, 4000); }
+  const ks = syncKosai();
+  if (n || ks) { await saveNow().catch(()=>{}); render(); if (n) toast(`已合併 ${n} 筆重複的明細`, 4000); }
   autoRates(); backfillFiles();
 }
 
@@ -668,8 +690,10 @@ function itemSheet(i, isNew){
     $('#ok').onclick = () => {
       Object.assign(x, {category:$('#c').value, subcategory:$('#s').value, date:$('#d1').value, dateEnd:$('#d2').value, from:$('#fr').value.trim(), to:$('#to').value.trim(),
         desc:$('#ds').value.trim() || ($('#fr').value && $('#to').value ? `${$('#fr').value.trim()}→${$('#to').value.trim()}` : ''), amount:$('#am').value, km:$('#km').value});
+      const oldR = String(x.rate), oldA = String(x.amount);
       if (ov) Object.assign(x, {currency:$('#cu').value.trim().toUpperCase()||'JPY', rate:$('#rt').value});
-      save(); closeSheet(); render();
+      if (x.jpyFixed && (String(x.rate) !== oldR || String(x.amount) !== oldA)) delete x.jpyFixed;   // 手動改了就照手動的算
+      syncKosai(); save(); closeSheet(); render();
     };
     $('#del').onclick = () => { TRIP.items.splice(i,1); save(); closeSheet(); render(); };
   });
