@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z6';
+const APP_VER = '2026-11-28z7';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -657,21 +657,22 @@ function mergeDupItems(){
 let BACKFILL = false, BF_DONE = false; // jpyRead=2：新版伺服器已看過日圓金額
 async function backfillFiles(){
   if (BACKFILL || !TRIP) return; const tid = TRIP.id;
-  const need = TRIP.files.filter(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const taxiF = f => /タクシー|計程車|taxi/i.test((f.ai.subcategory||'') + (f.ai.vendor||''));
+  const need = TRIP.files.filter(f => f.ai && !f.aiError && ((taxiF(f) && !f.ai.noRead) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
   BACKFILL = true; let done = 0;
   toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
   const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
     try { const r = await call('reread', {id:tid, fid:f.fid, kind:TRIP.kind}); if (!TRIP || TRIP.id !== tid) return;
       const n = r.trip.files.find(x => x.fid === f.fid);
-      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {time:n.ai.time||null, amount_jpy:n.ai.amount_jpy||null, jpyRead:('amount_jpy' in n.ai) ? 2 : 0, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
+      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {receipt_no:n.ai.receipt_no||null, noRead:n.ai.noRead||0, time:(taxiF(f) && n.ai.time) || f.ai.time || n.ai.time || null, amount_jpy:n.ai.amount_jpy||null, jpyRead:('amount_jpy' in n.ai) ? 2 : 0, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
         TRIP.items.forEach(it => { if ((it.fids||[]).includes(f.fid)) { it.time ||= f.ai.time||''; it.vendor ||= f.ai.vendor||''; setActualYen(it, f.ai.amount_jpy); } }); }
       else if (r.file && r.file.aiError) bfErr = r.file.aiError;
     } catch(e){ bfErr = e.message; } done++; } };
   let bfErr = '';
   await Promise.all([w(), w()]); BACKFILL = false; BF_DONE = true;
   if (bfErr) toast('補讀時間有部分失敗：' + String(bfErr).slice(0, 80), 6000);
-  if (TRIP && TRIP.id === tid) { await saveNow().catch(()=>{}); const m = mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); toast(`✓ 時間補好了${m?`，另合併 ${m} 筆重複`:''}`, 3500); }
+  if (TRIP && TRIP.id === tid) { await saveNow().catch(()=>{}); const dd = await dropDupFiles(); if (dd) toast(`已自動刪除 ${dd} 張重複的收據`, 4000); const m = mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); toast(`✓ 時間補好了${m?`，另合併 ${m} 筆重複`:''}`, 3500); }
 }
 // 交際費内訳書的金額（円）跟著明細的日圓金額走（有實際日圓就用實際）
 function syncKosai(){
@@ -688,6 +689,7 @@ function fixUber(){ let n = 0; TRIP.items.forEach(it => { if (!it.uberDone && is
 function dupFileKey(f){
   if (!f.ai || f.aiError) return null;
   const a = f.ai, v = x => String(x == null ? '' : x).replace(/\s/g, '');
+  if (a.receipt_no && a.amount && String(a.receipt_no).replace(/\D/g,'').length >= 4) return ['no', a.doc_type, v(a.receipt_no), a.amount, a.date].map(v).join('|');   // 同一個收據序號＋金額＝同一張
   if (!a.date || !a.amount || !(a.time || a.vendor || a.t_number)) return null;   // 資訊太少不判斷
   return [a.doc_type, a.date, a.time, a.amount, a.currency, a.vendor, a.from, a.to, a.t_number, a.distance_km, a.amount_jpy].map(v).join('|');
 }
