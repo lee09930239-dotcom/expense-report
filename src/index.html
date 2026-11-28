@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z2';
+const APP_VER = '2026-11-28z3';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -297,7 +297,7 @@ function checks(){
       // 計程車：發票／收據就是唯一的單據，有附檔就算有收據；佐證缺的是路線地圖（Uber 收據本身有地圖）
       const attached = (it.fids||[]).filter(fid => files.some(f => f.fid === fid)).length;   // AI 讀失敗的檔案也算有附
       const rc = taxi ? (attached > proofs.filter(p => p === 'route_search').length) : proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
-      if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, '建議附 IC 卡扣款紀錄']); }
+      if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, proofs.includes('route_search') ? '已有路線，等 IC 卡紀錄／收據上傳後會自動合併進來' : '建議附 IC 卡扣款紀錄']); }
       else if (!rc) out.push(['bad', n, '需要領收書（發票）']);
       if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖：在明細按「🗺 開 Google 地圖」截圖路線上傳（碳盤查用）']);
       if (RAIL.includes(it.subcategory) && !it.km) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
@@ -543,16 +543,23 @@ function applyAI(file){
   const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
   if (a.doc_type === 'route_search') {
     const hit = items.filter(same); if (hit.length) { hit.forEach(it => { it.km = a.distance_km; it.fids.push(file.fid); }); return; }
-    // 計程車的地圖：同一天、還沒有地圖的計程車；起訖點有對到的優先
-    const taxis = items.filter(it => /タクシー/.test(it.subcategory||'') && it.date === a.date && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
+    // 有運賃或鐵道細目的＝電車／地鐵路線，不配計程車 → 往下開（或之後合併）成電車那筆，等收據／IC 紀錄上傳
+    const railRoute = RAIL.includes(a.subcategory||'') || NO_RECEIPT_OK.includes(a.subcategory||'') || (+a.amount > 0 && !/タクシー/.test(a.subcategory||''));
+    if (railRoute) { if (!a.amount) return; }
+    // 計程車的地圖（Google 地圖，沒有運賃）：同一天、還沒有地圖的計程車；起訖點有對到的優先
+    const taxis = railRoute ? [] : items.filter(it => /タクシー/.test(it.subcategory||'') && it.date === a.date && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
     const txt = it => (it.from||'') + (it.to||'') + (it.desc||'');
     const t = taxis.find(it => (a.to && txt(it).includes(String(a.to).slice(0,2))) || (a.from && txt(it).includes(String(a.from).slice(0,2)))) || (taxis.length === 1 ? taxis[0] : null);
     if (t) { t.fids.push(file.fid); if (a.distance_km && !t.km) t.km = a.distance_km; return; }
-    if (!RAIL.includes(a.subcategory||'')) return;   // 對不到就先不開新明細，到收據頁手動指定
+    if (!railRoute) return;   // 計程車地圖對不到就先不開新明細，到收據頁手動指定
   }
-  if (a.doc_type === 'ic_record') { const hit = items.find(it => same(it) && it.date===a.date); if (hit) { hit.fids.push(file.fid); return; } }
+  if (a.doc_type === 'ic_record') {
+    const noIc = it => !(it.fids||[]).some(x => typeOf(x) === 'ic_record');
+    const hit = items.find(it => same(it) && it.date===a.date) || items.find(it => same(it) && noIc(it) && (+it.amount === +a.amount));
+    if (hit) { hit.fids.push(file.fid); if (a.date) { hit.date = a.date; hit.dateEnd = a.date; } if (a.time) hit.time = a.time; return; }
+  }
   if (['receipt','flight_ticket'].includes(a.doc_type)) {
-    const hit = items.find(it => same(it) && !(it.fids||[]).some(x => ['receipt','flight_ticket'].includes(typeOf(x))));
+    const hit = items.find(it => same(it) && !(it.fids||[]).some(x => ['receipt','flight_ticket'].includes(typeOf(x))) && (!it.date || !a.date || it.date === a.date || (it.fids||[]).every(x => typeOf(x) === 'route_search')));
     if (hit) { Object.assign(hit, {amount:a.amount||hit.amount, category:a.category||hit.category, subcategory:a.subcategory||hit.subcategory, date:a.date||hit.date, dateEnd:a.date_end||a.date||hit.dateEnd, tnum:a.t_number||''}); hit.fids.push(file.fid); return; }
   }
   if (['receipt','flight_ticket','hotel','ic_record'].includes(a.doc_type) && a.amount) {
