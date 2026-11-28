@@ -80,6 +80,9 @@ input.i,select.i,textarea.i{width:100%;padding:12px;border:1px solid var(--line)
 #toast{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:60;max-width:90vw;font-size:14px}
 .empty{text-align:center;padding:30px 10px;color:var(--mut)}
 .hide{display:none!important}
+@supports(overflow:clip){html,body{overflow-x:clip}}
+img,table,pre{max-width:100%}
+.bar,.tabs{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
 a{color:var(--acc)}
 .pv{height:120px;margin:-10px -10px 6px;border-radius:12px 12px 0 0;background:#e9edf2 center/cover no-repeat;display:grid;place-items:center;font-size:34px;color:#9aa6b2;overflow:hidden}
 .pv img{width:100%;height:100%;object-fit:contain}
@@ -109,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28l';
+const APP_VER = '2026-11-28m';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
