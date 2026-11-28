@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28s';
+const APP_VER = '2026-11-28t';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -678,7 +678,7 @@ function itemSheet(i, isNew){
       <p id="yh" style="margin:8px 0 0"></p></div>
     ${field('内訳（場所）', inp('ds', x.desc))}
     <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
-    ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div><p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
+    ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div>${field('實際日圓金額（刷卡單上的 JPY，有就填，會優先用）', inp('jy', x.jpyFixed||'', 'number', 'inputmode="numeric"'))}<p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
     const yh = () => { const u = yahooUrl({from:$('#fr').value, to:$('#to').value, date:$('#d1').value}); $('#yh').innerHTML = u && RAIL.includes($('#s').value) ? `<a class="btn w" href="${u}" target="_blank">🗺 開 Yahoo 路線（存成 PDF 再上傳）</a>` : ''; };
     $('#c').onchange = () => { $('#s').innerHTML = SUBCATS[$('#c').value].map(o=>`<option>${esc(o)}</option>`).join(''); $('#tr').classList.toggle('hide', $('#c').value!=='交通費'); yh(); };
@@ -692,7 +692,10 @@ function itemSheet(i, isNew){
         desc:$('#ds').value.trim() || ($('#fr').value && $('#to').value ? `${$('#fr').value.trim()}→${$('#to').value.trim()}` : ''), amount:$('#am').value, km:$('#km').value});
       const oldR = String(x.rate), oldA = String(x.amount);
       if (ov) Object.assign(x, {currency:$('#cu').value.trim().toUpperCase()||'JPY', rate:$('#rt').value});
-      if (x.jpyFixed && (String(x.rate) !== oldR || String(x.amount) !== oldA)) delete x.jpyFixed;   // 手動改了就照手動的算
+      const jy = ov ? +$('#jy').value : 0;
+      if (jy > 0 && jy !== +x.jpyFixed) { delete x.jpyFixed; setActualYen(x, jy); }
+      else if (ov && !jy) delete x.jpyFixed;
+      else if (x.jpyFixed && (String(x.rate) !== oldR || String(x.amount) !== oldA)) delete x.jpyFixed;   // 手動改了匯率就照手動的算
       syncKosai(); save(); closeSheet(); render();
     };
     $('#del').onclick = () => { TRIP.items.splice(i,1); save(); closeSheet(); render(); };
