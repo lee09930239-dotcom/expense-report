@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z8';
+const APP_VER = '2026-11-28z9';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -269,19 +269,15 @@ function viewTrip(){
 }
 // 排序：先項目（類別→細目），再日期、時間
 const CAT_ORDER = () => Object.keys(SUBCATS);
-const DOC_ORDER = ['trip_form','hotel_flight_request','flight_ticket','hotel','receipt','ic_record','other','route_search'];
+const DOC_GROUP = {trip_form:0, hotel_flight_request:0, flight_ticket:1, hotel:1, receipt:1, ic_record:1, other:2, route_search:3};   // 申請單 → 收據類（照時間）→ 其他 → 路線
 function itemOrder(a, b){
   const co = CAT_ORDER(), ca = co.indexOf(a.category), cb = co.indexOf(b.category);
   if (ca !== cb) return (ca < 0 ? 99 : ca) - (cb < 0 ? 99 : cb);
-  const sl = SUBCATS[a.category] || [], sa = sl.indexOf(a.subcategory), sb = sl.indexOf(b.subcategory);
-  if (sa !== sb) return (sa < 0 ? 99 : sa) - (sb < 0 ? 99 : sb);
   return ((a.date||'') + (itemTime(a)||'')).localeCompare((b.date||'') + (itemTime(b)||''));
 }
 function fileOrder(x, y){
-  const a = x.ai||{}, b = y.ai||{}, da = DOC_ORDER.indexOf(a.doc_type), db = DOC_ORDER.indexOf(b.doc_type);
-  if (da !== db) return (da < 0 ? 98 : da) - (db < 0 ? 98 : db);
-  const r = itemOrder({category:a.category, subcategory:a.subcategory, date:'', fids:[]}, {category:b.category, subcategory:b.subcategory, date:'', fids:[]});
-  if (r) return r;
+  const a = x.ai||{}, b = y.ai||{}, da = DOC_GROUP[a.doc_type] ?? 2, db = DOC_GROUP[b.doc_type] ?? 2;
+  if (da !== db) return da - db;
   return ((a.date||'') + (a.time||'')).localeCompare((b.date||'') + (b.time||''));
 }
 function sortItems(){
