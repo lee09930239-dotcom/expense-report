@@ -99,7 +99,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28g';
+const APP_VER = '2026-11-28h';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -204,7 +204,10 @@ async function viewList(){
       $('#selT').textContent = on ? '完成' : '☑ 選取';
       if (on) selBar(r.trips.map(t=>t.id), async () => {
         if (!window.confirm(`刪除 ${SEL.ids.size} 個出差案件？\n（收據和 Excel 會一起移到 Google Drive 垃圾桶，30 天內可救回）`)) return;
-        try { const x = await call('deleteTrips', {ids:[...SEL.ids]}); toast(`已刪除 ${x.deleted} 件`); viewList(); } catch(e){ toast(e.message); }
+        const ids = [...SEL.ids], keep = r.trips;
+        r.trips = r.trips.filter(t => !ids.includes(t.id)); selEnd(); draw(); toast(`刪除中… ${ids.length} 件`, 8000);
+        try { const x = await call('deleteTrips', {ids}); toast(`✓ 已刪除 ${x.deleted} 件`); }
+        catch(e){ r.trips = keep; draw(); toast('刪除失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，請在 GAS 執行 refreshCode）' : ''), 6000); }
       }, '件');
     };
     SEL_REDRAW = draw;
@@ -338,9 +341,24 @@ function rFiles(){
   if ($('#selF')) $('#selF').onclick = () => { if (pk) selEnd(); else { selStart('files'); SEL.redraw = rFiles; } SEL_REDRAW = rFiles; rFiles(); };
   if (pk) selBar(f.map(x=>x.fid), async () => {
     if (!window.confirm(`刪除 ${SEL.ids.size} 個檔案？（移到 Google Drive 垃圾桶）`)) return;
-    try { await saveNow(); TRIP = (await call('deleteFiles', {id:TRIP.id, fids:[...SEL.ids]})).trip; selEnd(); render(); toast('已刪除'); } catch(e){ toast(e.message); }
+    await delFilesNow([...SEL.ids]);
   }, '個檔案');
   if ($('#rrall')) $('#rrall').onclick = () => rereadFiles(f.filter(x=>x.aiError).map(x=>x.fid));
+}
+// 先從畫面拿掉（馬上看到效果），再到伺服器刪；失敗就放回去
+async function delFilesNow(fids){
+  const keepFiles = TRIP.files, keepItems = JSON.stringify(TRIP.items);
+  TRIP.files = TRIP.files.filter(f => !fids.includes(f.fid));
+  TRIP.items.forEach(it => it.fids = (it.fids||[]).filter(x => !fids.includes(x)));
+  selEnd(); render(); toast(`刪除中… ${fids.length} 個檔案`, 8000);
+  try {
+    await saveNow();
+    const r = await call('deleteFiles', {id:TRIP.id, fids});
+    TRIP.files = r.trip.files; render(); toast(`✓ 已刪除 ${fids.length} 個檔案`);
+  } catch(e){
+    TRIP.files = keepFiles; TRIP.items = JSON.parse(keepItems); render();
+    toast('刪除失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，請在 GAS 執行 refreshCode）' : ''), 6000);
+  }
 }
 async function rereadFiles(fids){
   TAB='files'; render();
@@ -364,7 +382,7 @@ function fileSheet(fid){
     $('#rr').onclick = async () => { closeSheet(); await rereadFiles([fid]); };
     $('#del').onclick = async () => {
       if (!window.confirm('刪除這個檔案？')) return;
-      try { await saveNow(); TRIP = (await call('deleteFile', {id:TRIP.id, fid})).trip; closeSheet(); render(); } catch(e){ toast(e.message); }
+      closeSheet(); await delFilesNow([fid]);
     };
   });
 }
