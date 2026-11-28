@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z5';
+const APP_VER = '2026-11-28z6';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -293,7 +293,8 @@ function checks(){
   if (!t.items.length) out.push(['bad','還沒有任何明細','上傳收據後會自動產生']);
   t.items.forEach((it,i) => {
     const n = `#${i+1} ${it.desc||it.subcategory}`, proofs = (it.fids||[]).map(typeOf);
-    if (!it.amount) out.push(['bad', n, '缺金額']);
+    const onlyRoute = proofs.length && proofs.every(x => x === 'route_search');
+    if (!it.amount && !onlyRoute) out.push(['bad', n, '缺金額']);
     if (it.category==='交通費') {
       const taxi = /タクシー/.test(it.subcategory||'');
       // 計程車：發票／收據就是唯一的單據，有附檔就算有收據；佐證缺的是路線地圖（Uber 收據本身有地圖）
@@ -357,10 +358,14 @@ function rFiles(){
    ${f.some(x=>x.aiError)?`<button class="btn w" id="rrall" style="margin-bottom:10px">🔄 重新讀取失敗的 ${f.filter(x=>x.aiError).length} 個檔案</button>`:''}
    <div id="upst" class="card jobbar ${JOBS.length?'':'hide'}"><div id="upmsg" style="font-size:14px">${jobsMsg()}</div><div class="prog"><i id="upbar" style="width:${jobsPct()}%"></i></div></div>
    <div class="thumbs" id="pend" style="margin-bottom:10px">${JOBS.map(pendCard).join('')}</div>
-   ${f.length ? `<div class="thumbs">${f.map(x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
+   ${f.length ? (() => { const isR = x => (x.ai||{}).doc_type === 'route_search', rec = f.filter(x => !isR(x)), rt = f.filter(isR);
+     const card = x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      const pk = SEL && SEL.kind==='files';
+     if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
      return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||''))}${a.time?' <b style="color:var(--ink)">'+esc(a.time)+'</b>':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; }).join('')}</div>`
+       <div class="mut">${esc(md(a.date||''))}${a.time?' <b style="color:var(--ink)">'+esc(a.time)+'</b>':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; };
+     return `${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:''}
+     ${rt.length?`<h3 style="margin:18px 4px 4px">🗺 路線・地圖（碳盤查用，不算金額）</h3><p class="mut" style="margin:0 4px 10px">金額以 IC 卡紀錄／收據為準。</p><div class="thumbs">${rt.map(card).join('')}</div>`:''}`; })()
      : (JOBS.length ? '' : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>')}`;
   const pk = SEL && SEL.kind==='files';
   $$('.thumb').forEach(el => el.onclick = () => {
@@ -557,8 +562,8 @@ function applyAI(file){
   }
   if (a.doc_type === 'ic_record') {
     const noIc = it => !(it.fids||[]).some(x => typeOf(x) === 'ic_record');
-    const hit = items.find(it => same(it) && it.date===a.date) || items.find(it => same(it) && noIc(it) && (+it.amount === +a.amount));
-    if (hit) { hit.fids.push(file.fid); if (a.date) { hit.date = a.date; hit.dateEnd = a.date; } if (a.time) hit.time = a.time; return; }
+    const hit = items.find(it => same(it) && it.date===a.date) || items.find(it => same(it) && noIc(it) && (!+it.amount || +it.amount === +a.amount));
+    if (hit) { hit.fids.push(file.fid); if (!+hit.amount && a.amount) hit.amount = a.amount; if (a.date) { hit.date = a.date; hit.dateEnd = a.date; } if (a.time) hit.time = a.time; return; }
   }
   if (['receipt','flight_ticket'].includes(a.doc_type)) {
     const hit = items.find(it => same(it) && !(it.fids||[]).some(x => ['receipt','flight_ticket'].includes(typeOf(x))) && (!it.date || !a.date || it.date === a.date || (it.fids||[]).every(x => typeOf(x) === 'route_search')));
@@ -573,7 +578,7 @@ function applyAI(file){
   if (['receipt','flight_ticket','hotel','ic_record','route_search'].includes(a.doc_type) && a.amount) {
     items.push({ category:a.category||'交通費', subcategory:a.subcategory||'', date:a.date||TRIP.start, dateEnd:a.date_end||a.date,
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
-      amount:a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
+      amount:a.doc_type==='route_search'?'':a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
     setActualYen(items[items.length-1], a.amount_jpy);
     if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||''});
   }
@@ -742,7 +747,14 @@ async function syncRoutes(){
     if (saved || used) { render(); toast([saved?`已存 ${saved} 條常用路線`:'', used?`自動帶入 ${used} 條路線`:''].filter(Boolean).join('、'), 4000); }
   } catch(e){ toast('常用路線：' + e.message, 4000); }
 }
+function clearRouteAmounts(){
+  const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
+  let n = 0;
+  TRIP.items.forEach(it => { if (it._fromAI && +it.amount && (it.fids||[]).length && it.fids.every(x => typeOf(x) === 'route_search')) { it.amount = ''; n++; } });
+  return n;
+}
 async function tidyTrip(){
+  if (clearRouteAmounts()) { await saveNow().catch(()=>{}); render(); }
   syncRoutes();
   { const d = await dropDupFiles(); if (d) { mergeDupItems(); await saveNow().catch(()=>{}); render(); toast(`已自動刪除 ${d} 張完全重複的單據`, 4000); } }
   if (fixUber()) await saveNow().catch(()=>{});
