@@ -107,7 +107,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28j';
+const APP_VER = '2026-11-28k';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -416,7 +416,7 @@ function makeThumb(file){
   });
 }
 
-/* ---- 上傳佇列：每個檔案一張卡，顯示狀態與秒數；同時處理 3 個 ---- */
+/* ---- 上傳佇列：每個檔案一張卡，顯示狀態與秒數；同時處理 5 個 ---- */
 let JOBS = [], JOB_TOTAL = 0, JOB_TIMER = null;
 const JOB_LABEL = {wait:'等待中', prep:'壓縮照片', up:'上傳＋AI 讀取中', err:'失敗'};
 function pendCard(j){
@@ -425,7 +425,7 @@ function pendCard(j){
     <div class="mut" style="word-break:break-all">${esc(j.name)}</div><div class="mut">${j.state==='err'?esc(j.err):j.state==='wait'?'':sec+' 秒'}</div></div>`;
 }
 const jobsDone = () => JOB_TOTAL - JOBS.filter(j => j.state!=='err').length;
-function jobsMsg(){ const run = JOBS.filter(j => j.state==='up'||j.state==='prep').length; return `處理中 ${jobsDone()}/${JOB_TOTAL}・同時 ${run} 個（每個約 5～20 秒，AI 讀完會自動出現在下面）`; }
+function jobsMsg(){ const run = JOBS.filter(j => j.state==='up'||j.state==='prep').length; return `處理中 ${jobsDone()}/${JOB_TOTAL}・同時 ${run} 個（同時 5 個，AI 讀完會自動出現在下面）`; }
 function jobsPct(){ return JOB_TOTAL ? Math.round(jobsDone()/JOB_TOTAL*100) : 0; }
 function jobsTick(){   // 每秒只更新秒數，不重畫整頁
   if (!$('#pend')) return;
@@ -463,7 +463,7 @@ async function uploadFiles(list){
     }
   };
   if (JOBS.filter(j => j.state==='up'||j.state==='prep').length === 0) {
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
     const errs = JOBS.filter(j => j.state==='err');
     if (TRIP && TRIP.id === tripId) await saveNow().catch(e => toast(e.message));
     toast(errs.length ? `完成，但 ${errs.length} 個失敗（卡片上有原因，可重新上傳）` : `✓ ${JOB_TOTAL} 個檔案處理完成`, 4000);
@@ -587,9 +587,21 @@ function kosaiSheet(i){
 function rOut(c){
   const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#app').innerHTML = `${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
+   <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p id="pdfmsg" class="mut" style="margin:8px 0 0"></p></div>
    <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">照公司範本填好，稅額公式保留。</p><button class="btn pri w" data-x="exportMeisai">下載 Excel</button></div>
    ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">另交，不上傳 BPM。</p><button class="btn pri w" data-x="exportKosai">下載 Excel</button></div>`:''}</div>
    <p id="exmsg" class="mut" style="padding:0 4px"></p>`;
+  $('#mkpdf').onclick = async () => {
+    const b = $('#mkpdf'), msg = t => $('#pdfmsg').innerHTML = `<span class="spin"></span> ${esc(t)}`;
+    b.disabled = true;
+    try {
+      await saveNow(); const {pdf, count} = await buildSubmitPdf(msg);
+      const name = `${TRIP.name}_提出用.pdf`; pdf.save(name);
+      msg('存到 Drive…'); const r = await call('savePdf', {id:TRIP.id, name, data: pdf.output('datauristring').split(',')[1]});
+      $('#pdfmsg').innerHTML = `✓ 已下載（${count} 頁），也存在 Drive：<a href="${esc(r.url)}" target="_blank">${esc(name)}</a>`;
+    } catch(e){ $('#pdfmsg').textContent = '失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，等 5 分鐘或在 GAS 執行 refreshCode）' : ''); }
+    b.disabled = false;
+  };
   $$('[data-x]').forEach(b => b.onclick = async () => {
     b.disabled = true; $('#exmsg').textContent = '產生中…';
     try { await saveNow(); const r = await call(b.dataset.x, {id:TRIP.id});
@@ -598,6 +610,189 @@ function rOut(c){
     } catch(e){ $('#exmsg').textContent = e.message; }
     b.disabled = false;
   });
+}
+
+/* ===== 提交用 PDF：明細表 → 104 出差單 → (國外) 機票飯店需求單・機票 → 每筆明細的佐證 ===== */
+const LIBS = {
+  jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+  pdfjs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+  pdfw:  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+};
+function loadScript(src){ return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('載入失敗 ' + src)); document.head.appendChild(s); }); }
+async function loadPdfLibs(){
+  await loadScript(LIBS.jspdf); await loadScript(LIBS.pdfjs);
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = LIBS.pdfw;
+}
+const b64ToBytes = b64 => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i=0; i<bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+const bytesToB64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i=0; i<u.length; i+=0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i+0x8000)); return btoa(s); };
+
+// PDF → 每頁一張 canvas
+async function pdfToCanvases(bytes, scale=2){
+  const doc = await pdfjsLib.getDocument({data: bytes}).promise, out = [];
+  for (let i=1; i<=doc.numPages; i++){
+    const pg = await doc.getPage(i), vp = pg.getViewport({scale});
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await pg.render({canvasContext: x, viewport: vp}).promise; out.push(trimWhite(c));
+  }
+  return out;
+}
+// 圖片 → canvas（裁切到收據範圍、轉正、拍照的加掃描效果）
+function imageToCanvas(b64, mime, ai){
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      let sx = 0, sy = 0, sw = img.width, sh = img.height;
+      const b = ai && Array.isArray(ai.box) && ai.box.length === 4 ? ai.box.map(Number) : null;
+      if (b && b[2] > b[0] && b[3] > b[1] && (b[2]-b[0]) > 150 && (b[3]-b[1]) > 150) {
+        const pad = 12;   // 留一點邊
+        sy = Math.max(0, (b[0]-pad)/1000*img.height); sx = Math.max(0, (b[1]-pad)/1000*img.width);
+        sh = Math.min(img.height, (b[2]+pad)/1000*img.height) - sy; sw = Math.min(img.width, (b[3]+pad)/1000*img.width) - sx;
+      }
+      const rot = ((Number(ai && ai.rotate) || 0) % 360 + 360) % 360, side = rot === 90 || rot === 270;
+      const k = Math.min(1, 2200 / Math.max(sw, sh));
+      const c = document.createElement('canvas'); c.width = Math.round((side ? sh : sw) * k); c.height = Math.round((side ? sw : sh) * k);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+      x.translate(c.width/2, c.height/2); x.rotate(rot * Math.PI / 180);
+      x.drawImage(img, sx, sy, sw, sh, -sw*k/2, -sh*k/2, sw*k, sh*k);
+      res(ai && ai.is_photo ? (c2 => (scanLook(c2), c2))(trimDark(c)) : c);
+    };
+    img.onerror = () => rej(new Error('圖片無法開啟（iPhone HEIC 請用 Safari 或先轉 JPG）'));
+    img.src = `data:${mime};base64,${b64}`;
+  });
+}
+// 拍照裁切後邊緣還留一點桌面 → 從四邊往內砍掉比紙張暗很多的條紋（每邊最多 12%）
+function trimDark(c){
+  const w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const L = (x, y) => { const i = (y*w + x)*4; return (d[i]*299 + d[i+1]*587 + d[i+2]*114) / 1000; };
+  const mid = []; for (let y = h*.3|0; y < h*.7; y += 7) for (let x = w*.3|0; x < w*.7; x += 7) mid.push(L(x, y));
+  mid.sort((a, b) => a - b); const paper = mid[mid.length*.7|0], thr = paper * .72;
+  const row = y => { let s = 0, n = 0; for (let x = 0; x < w; x += 4) { s += L(x, y); n++; } return s/n; };
+  const col = x => { let s = 0, n = 0; for (let y = 0; y < h; y += 4) { s += L(x, y); n++; } return s/n; };
+  let t = 0, b = h-1, l = 0, r = w-1; const mh = h*.12, mw = w*.12;
+  while (t < mh && row(t) < thr) t++; while (h-1-b < mh && row(b) < thr) b--;
+  while (l < mw && col(l) < thr) l++; while (w-1-r < mw && col(r) < thr) r--;
+  if (!t && !l && b === h-1 && r === w-1) return c;
+  t += 2; l += 2; b -= 2; r -= 2;
+  const o = document.createElement('canvas'); o.width = r-l; o.height = b-t; o.getContext('2d').drawImage(c, l, t, r-l, b-t, 0, 0, r-l, b-t);
+  return o;
+}
+// 掃描效果：灰階＋把紙張拉成白色、文字加深
+function scanLook(c){
+  const x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, c.height), p = d.data, h = new Uint32Array(256);
+  for (let i=0; i<p.length; i+=4) h[(p[i]*299 + p[i+1]*587 + p[i+2]*114) / 1000 | 0]++;
+  const n = p.length/4; let acc = 0, lo = 0, hi = 255;
+  for (let v=0; v<256; v++){ acc += h[v]; if (acc < n*0.001) lo = v; if (acc < n*0.55) hi = v; }
+  let p99 = 255; acc = 0; for (let v=0; v<256; v++){ acc += h[v]; if (acc < n*0.99) p99 = v; }
+  if (p99 - lo < 40) return;            // 幾乎沒有對比（空白頁）就不動
+  lo = Math.max(0, Math.min(lo, hi - 60));   // 紙張一定拉到白色
+  for (let i=0; i<p.length; i+=4){
+    let g = (p[i]*299 + p[i+1]*587 + p[i+2]*114) / 1000;
+    g = (g - lo) * 255 / (hi - lo); g = g > 255 ? 255 : g < 0 ? 0 : g;
+    g = 255 * Math.pow(g / 255, 1.35);          // 文字更黑
+    p[i] = p[i+1] = p[i+2] = g;
+  }
+  x.putImageData(d, 0, 0);
+}
+// 去掉 PDF 頁面四周大片空白（Yahoo 印出來左右很空）
+function trimWhite(c){
+  const x = c.getContext('2d'), w = c.width, h = c.height, d = x.getImageData(0, 0, w, h).data;
+  const ink = (i) => d[i] < 235 || d[i+1] < 235 || d[i+2] < 235;
+  let t = h, b = -1, l = w, r = -1;
+  for (let y=0; y<h; y+=3) for (let xx=0; xx<w; xx+=3) if (ink((y*w + xx)*4)) { if (y<t) t=y; if (y>b) b=y; if (xx<l) l=xx; if (xx>r) r=xx; }
+  if (b < 0) return c;
+  const pad = 20; t = Math.max(0, t-pad); l = Math.max(0, l-pad); b = Math.min(h, b+pad); r = Math.min(w, r+pad);
+  const o = document.createElement('canvas'); o.width = r-l; o.height = b-t; o.getContext('2d').drawImage(c, l, t, r-l, b-t, 0, 0, r-l, b-t);
+  return o;
+}
+
+// A4 頁面（150dpi）
+const A4 = { p:[1240,1754], l:[1754,1240] };
+function newPage(orient='p'){ const [w,h] = A4[orient], c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,w,h); return {c, x, orient}; }
+function fitDraw(pg, src, X, Y, W, H, frame=true){
+  const k = Math.min(W/src.width, H/src.height, 2.2), w = src.width*k, h = src.height*k, x = X + (W-w)/2, y = Y + (H-h)/2;
+  pg.x.drawImage(src, x, y, w, h);
+  if (frame) { pg.x.strokeStyle = '#c9d0d8'; pg.x.lineWidth = 2; pg.x.strokeRect(x, y, w, h); }
+}
+const FONT = '"Hiragino Sans","Noto Sans JP","Yu Gothic","Meiryo","Microsoft JhengHei",sans-serif';
+function header(pg, title, sub){
+  const W = pg.c.width;
+  pg.x.fillStyle = '#16324f'; pg.x.fillRect(60, 50, 10, 64);
+  pg.x.fillStyle = '#16202c'; pg.x.font = `bold 38px ${FONT}`; pg.x.fillText(title, 86, 92, W-160);
+  if (sub) { pg.x.fillStyle = '#5b6573'; pg.x.font = `26px ${FONT}`; pg.x.fillText(sub, 88, 132, W-160); }
+  pg.x.strokeStyle = '#e1e5ea'; pg.x.lineWidth = 2; pg.x.beginPath(); pg.x.moveTo(60, 156); pg.x.lineTo(W-60, 156); pg.x.stroke();
+}
+function footer(pg, n){ pg.x.fillStyle = '#9aa3ad'; pg.x.font = `22px ${FONT}`; const t = `${TRIP.name}  ・  ${n}`; pg.x.fillText(t, pg.c.width - 60 - pg.x.measureText(t).width, pg.c.height - 40); }
+
+async function buildSubmitPdf(log){
+  await loadPdfLibs();
+  const need = TRIP.files.filter(f => !/pdf/i.test(f.mime||'') && !f.aiError && f.ai && !('box' in f.ai));
+  if (need.length) {
+    let done = 0; log(`舊照片補做裁切資料 0/${need.length}…`);
+    const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
+      try { const r = await call('reread', {id:TRIP.id, fid:f.fid, kind:TRIP.kind}); const n = r.trip.files.find(x => x.fid === f.fid);
+        if (n && n.ai) f.ai = Object.assign({}, f.ai, {box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo}); } catch(e){}
+      log(`舊照片補做裁切資料 ${++done}/${need.length}…`); } };
+    await Promise.all([w(), w(), w(), w(), w()]); await saveNow().catch(()=>{});
+  }
+  const pages = [], files = TRIP.files, used = new Set();
+  const fileById = id => files.find(f => f.fid === id);
+  const cache = {};
+  const canv = async f => {
+    if (cache[f.fid]) return cache[f.fid];
+    const r = await call('getFile', {id:TRIP.id, fid:f.fid});
+    const isPdf = /pdf/i.test(r.mime);
+    return cache[f.fid] = isPdf ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)];
+  };
+  // 1. 明細表
+  log('明細表轉 PDF…');
+  const m = await call('exportMeisaiPdf', {id:TRIP.id});
+  for (const c of await pdfToCanvases(b64ToBytes(m.data), 2.2)) { const pg = newPage('l'); fitDraw(pg, c, 40, 40, pg.c.width-80, pg.c.height-80, false); pages.push(pg); }
+  // 2. 104 出差單（依日期），3. 國外：機票飯店需求單・機票
+  const byType = t => files.filter(f => (f.ai||{}).doc_type === t).sort((a,b) => ((a.ai||{}).date||'').localeCompare((b.ai||{}).date||''));
+  const docPages = async (list, title) => {
+    for (const f of list) { used.add(f.fid); log(`${title}：${f.name}`);
+      for (const c of await canv(f)) { const pg = newPage(); header(pg, title, `${(f.ai||{}).date||''}`); fitDraw(pg, c, 60, 180, pg.c.width-120, pg.c.height-260); pages.push(pg); } }
+  };
+  await docPages(byType('trip_form'), '出張申請書（104）');
+  if (TRIP.kind === 'overseas') { await docPages(byType('hotel_flight_request'), '海外航空券・ホテル手配申請書（BPM）'); }
+  // 4. 每筆明細：Yahoo 路線在上、領收書／IC 卡在下
+  const order = {route_search:0, flight_ticket:1, receipt:2, hotel:3, ic_record:4, other:5};
+  for (let i=0; i<TRIP.items.length; i++){
+    const it = TRIP.items[i];
+    const ev = (it.fids||[]).map(fileById).filter(Boolean).sort((a,b) => (order[(a.ai||{}).doc_type]??9) - (order[(b.ai||{}).doc_type]??9));
+    if (!ev.length) continue;
+    log(`#${i+1} ${it.desc||it.subcategory}`);
+    const imgs = []; for (const f of ev) { used.add(f.fid); for (const c of await canv(f)) imgs.push(c); }
+    const title = `#${i+1}  ${it.desc||it.subcategory}`;
+    const sub = `${(it.date||'').replace(/-/g,'/')}${it.dateEnd&&it.dateEnd!==it.date?'～'+it.dateEnd.replace(/-/g,'/'):''}　${it.subcategory}　${yen(jpy(it))}${it.km?'　'+it.km+' km':''}`;
+    for (let k=0; k<imgs.length; k+=2){
+      const pg = newPage(); header(pg, title + (imgs.length>2 ? `（${k/2+1}）` : ''), sub);
+      const top = 180, H = pg.c.height - top - 80, two = imgs[k+1];
+      if (!two) fitDraw(pg, imgs[k], 60, top, pg.c.width-120, H);
+      else {
+        const wide = imgs[k].width > imgs[k].height * 1.1 || imgs[k+1].width > imgs[k+1].height * 1.1;
+        if (wide) { fitDraw(pg, imgs[k], 60, top, pg.c.width-120, H/2-15); fitDraw(pg, imgs[k+1], 60, top+H/2+15, pg.c.width-120, H/2-15); }
+        else { const W = (pg.c.width-150)/2; fitDraw(pg, imgs[k], 60, top, W, H); fitDraw(pg, imgs[k+1], 90+W, top, W, H); }
+      }
+      pages.push(pg);
+    }
+  }
+  // 5. 沒有配到明細的檔案（機票等）放最後
+  const rest = files.filter(f => !used.has(f.fid) && (f.ai||{}).doc_type !== 'other' && !f.aiError);
+  for (const f of rest) { log(`其他：${f.name}`); for (const c of await canv(f)) { const pg = newPage(); header(pg, DOC[(f.ai||{}).doc_type] ? DOC[f.ai.doc_type][1] : '添付', `${(f.ai||{}).date||''}　${(f.ai||{}).vendor||''}`); fitDraw(pg, c, 60, 180, pg.c.width-120, pg.c.height-260); pages.push(pg); } }
+  // 組 PDF
+  log('合成 PDF…');
+  const { jsPDF } = window.jspdf;
+  let pdf = null;
+  pages.forEach((pg, i) => {
+    if (i) footer(pg, `${i+1} / ${pages.length}`); else footer(pg, `1 / ${pages.length}`);
+    const o = pg.orient === 'l' ? 'landscape' : 'portrait';
+    if (!pdf) pdf = new jsPDF({unit:'pt', format:'a4', orientation:o, compress:true}); else pdf.addPage('a4', o);
+    const [w, h] = o === 'landscape' ? [842, 595] : [595, 842];
+    pdf.addImage(pg.c.toDataURL('image/jpeg', 0.82), 'JPEG', 0, 0, w, h, undefined, 'FAST');
+  });
+  return { pdf, count: pages.length };
 }
 
 /* ===== 更新 ===== */

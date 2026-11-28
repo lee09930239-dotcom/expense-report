@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28i';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28k';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -62,6 +62,9 @@ function api(action, payload, code) {
       case 'rate':       return rate_(payload);
       case 'exportMeisai': return exportMeisai_(payload.id);
       case 'exportKosai':  return exportKosai_(payload.id);
+      case 'exportMeisaiPdf': return exportMeisaiPdf_(payload.id);
+      case 'getFile':    return getFile_(payload);
+      case 'savePdf':    return savePdf_(payload);
       default: return { ok: false, error: 'unknown action ' + action };
     }
   } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
@@ -224,7 +227,10 @@ function readDoc_(b64, mime, kind) {
  "category": "交通費|宿泊費|交際費|日当|その他",
  "subcategory": "必須從下列清單擇一",
  "description": "内訳，日文，例：博多駅→広島駅",
- "people": 數字或 null（餐飲人數）
+ "people": 數字或 null（餐飲人數）,
+ "box": [ymin, xmin, ymax, xmax]（0～1000，文件／收據本體在圖片中的範圍；去掉桌面、手指、手機狀態列等多餘部分；PDF 檔填 null）,
+ "rotate": 0 | 90 | 180 | 270（圖片要順時針轉幾度文字才會正）,
+ "is_photo": true/false（用相機拍的紙本＝true；螢幕截圖或 PDF＝false）
 }
 細目清單：
 ${allSub}
@@ -237,13 +243,16 @@ ${allSub}
 - 讀不到的欄位填 null，不要猜。`;
   const body = {
     contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+    generationConfig: { responseMimeType: 'application/json', temperature: 0, thinkingConfig: { thinkingLevel: 'low' } }
   };
   const send = m => UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent',
     { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
   const cache = CacheService.getScriptCache();
   let model = cache.get('gemini_model') || GEMINI_MODEL;
   let res = send(model);
+  if (res.getResponseCode() === 400 && /thinking/i.test(res.getContentText())) {   // 舊型號不認得 thinkingLevel → 拿掉重送
+    delete body.generationConfig.thinkingConfig; res = send(model);
+  }
   if (res.getResponseCode() === 404) {        // Google 會下架舊型號 → 用錯誤訊息建議的型號，或自動找最新的 flash
     const hint = (res.getContentText().match(/use models\/([\w.-]+)/) || [])[1];
     model = hint || pickModel_(key);
@@ -299,7 +308,37 @@ function rate_(p) {
 }
 
 /* ---------- 輸出：出張旅費明細表 ---------- */
-function exportMeisai_(id) {
+function exportMeisai_(id) { const b = buildMeisai_(id); return exportXlsx_(b.file, b.name); }
+
+// 明細表轉成 PDF（給「提交用 PDF」的第一頁）
+function exportMeisaiPdf_(id) {
+  const b = buildMeisai_(id);
+  const ss = SpreadsheetApp.openById(b.file.getId());
+  const gid = ss.getSheets()[0].getSheetId();
+  const url = 'https://docs.google.com/spreadsheets/d/' + b.file.getId() + '/export?format=pdf&size=A4&portrait=false&fitw=true'
+    + '&gridlines=false&printtitle=false&sheetnames=false&pagenum=UNDEFINED&fzr=false&gid=' + gid
+    + '&r1=0&c1=0&r2=28&c2=15&top_margin=0.4&bottom_margin=0.4&left_margin=0.4&right_margin=0.4';
+  const blob = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob();
+  return { ok: true, data: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// 讀原檔（只限這趟出差裡的檔案）
+function getFile_(p) {
+  const trip = loadTrip_(p.id);
+  if (!(trip.files || []).some(f => f.fid === p.fid)) throw new Error('檔案不屬於這個案件');
+  const blob = DriveApp.getFileById(p.fid).getBlob();
+  return { ok: true, data: Utilities.base64Encode(blob.getBytes()), mime: blob.getContentType() };
+}
+
+// 存提交用 PDF 到出差資料夾
+function savePdf_(p) {
+  const folder = tripFolder_(p.id);
+  const old = folder.getFilesByName(p.name); while (old.hasNext()) old.next().setTrashed(true);
+  const f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(p.data), 'application/pdf', p.name));
+  return { ok: true, url: f.getUrl() };
+}
+
+function buildMeisai_(id) {
   const trip = loadTrip_(id);
   const tpl = PropertiesService.getScriptProperties().getProperty('TPL_MEISAI_ID');
   if (!tpl) throw new Error('沒有明細表範本，請重新執行 setup()');
@@ -307,6 +346,7 @@ function exportMeisai_(id) {
   const max = MEISAI_LAST_ROW - MEISAI_FIRST_ROW + 1;
   if (items.length > max) throw new Error('明細超過 ' + max + ' 列，請合併或分兩張');
   const name = '出張旅費明細表_' + trip.name;
+  const old = tripFolder_(id).getFilesByName(name); while (old.hasNext()) old.next().setTrashed(true);   // 舊的試算表版本丟垃圾桶
   const copy = DriveApp.getFileById(tpl).makeCopy(name, tripFolder_(id));
   const ss = SpreadsheetApp.openById(copy.getId());
   const sh = ss.getSheets()[0];
@@ -343,7 +383,7 @@ function exportMeisai_(id) {
     sh.getRange('K' + r).setFormula('=Q' + r + '+IF(O' + r + '="",0,O' + r + ')');
   });
   SpreadsheetApp.flush();
-  return exportXlsx_(copy, name);
+  return { file: copy, name: name };
 }
 
 /* ---------- 輸出：交際費内訳書（勾選有交際才用） ---------- */
