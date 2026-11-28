@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28u';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28v';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -65,6 +65,10 @@ function api(action, payload, code) {
       case 'exportMeisaiPdf': return exportMeisaiPdf_(payload.id);
       case 'exportKosaiPdf': return exportKosaiPdf_(payload.id);
       case 'getFile':    return getFile_(payload);
+      case 'routes':     return { ok: true, routes: loadRoutes_() };
+      case 'saveRoute':  return saveRouteFromTrip_(payload);
+      case 'useRoute':   return useRoute_(payload);
+      case 'delRoute':   return delRoute_(payload);
       case 'thumb':      return thumb_(payload);
       case 'savePdf':    return savePdf_(payload);
       default: return { ok: false, error: 'unknown action ' + action };
@@ -104,6 +108,56 @@ function root_() {
   if (!id) throw new Error('尚未執行 setup()');
   return DriveApp.getFolderById(id);
 }
+/* ---------- 常用路線：Yahoo 路線／地圖存一份在「経費精算/常用路線」，同路段自動帶入 ---------- */
+function routesFolder_() {
+  const it = root_().getFoldersByName('常用路線');
+  return it.hasNext() ? it.next() : root_().createFolder('常用路線');
+}
+function routeKey_(from, to) { const n = x => String(x || '').replace(/駅|\s|　/g, '').replace(/\(.*?\)|（.*?）/g, ''); return n(from) + '→' + n(to); }
+function loadRoutes_() {
+  const f = routesFolder_().getFilesByName('routes.json');
+  return f.hasNext() ? JSON.parse(f.next().getBlob().getDataAsString('UTF-8')) : [];
+}
+function writeRoutes_(list) {
+  const fo = routesFolder_(), f = fo.getFilesByName('routes.json');
+  const body = JSON.stringify(list, null, 1);
+  if (f.hasNext()) f.next().setContent(body); else fo.createFile('routes.json', body, 'application/json');
+}
+// 把一個路線檔存進常用路線（同路段已有就不重複存）
+function saveRoute_(fileId, ai) {
+  if (!ai || ai.doc_type !== 'route_search' || !ai.from || !ai.to) return null;
+  const key = routeKey_(ai.from, ai.to), list = loadRoutes_();
+  if (list.some(r => r.key === key)) return null;
+  const src = DriveApp.getFileById(fileId), copy = src.makeCopy(key + '_' + src.getName(), routesFolder_());
+  const rec = { key: key, from: ai.from, to: ai.to, km: ai.distance_km || '', amount: ai.amount || '', subcategory: ai.subcategory || '', fid: copy.getId(), name: src.getName(), mime: src.getMimeType(), thumb: '', at: new Date().toISOString() };
+  list.push(rec); writeRoutes_(list);
+  return rec;
+}
+function saveRouteFromTrip_(p) {
+  const trip = loadTrip_(p.id), f = (trip.files || []).find(x => x.fid === p.fid);
+  if (!f) throw new Error('檔案不屬於這個案件');
+  const r = saveRoute_(f.fid, f.ai);
+  if (r && f.thumb) { const l = loadRoutes_(); const x = l.find(y => y.key === r.key); if (x) { x.thumb = f.thumb; writeRoutes_(l); } }
+  return { ok: true, saved: !!r, routes: loadRoutes_() };
+}
+// 從常用路線複製一份到這個案件，當作明細的佐證
+function useRoute_(p) {
+  const r = loadRoutes_().find(x => x.key === p.key);
+  if (!r) throw new Error('常用路線裡沒有 ' + p.key);
+  const copy = DriveApp.getFileById(r.fid).makeCopy(r.name, tripFolder_(p.id));
+  copy.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+  const rec = { fid: copy.getId(), name: r.name, mime: r.mime, url: copy.getUrl(), at: new Date().toISOString(), thumb: r.thumb || '', fromLibrary: r.key,
+    ai: { doc_type: 'route_search', from: r.from, to: r.to, distance_km: r.km, amount: r.amount, subcategory: r.subcategory, date: null, time: null, jpyRead: 2, is_photo: false }, aiError: null };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { const trip = loadTrip_(p.id); trip.files = trip.files || []; trip.files.push(rec); writeTrip_(trip); return { ok: true, file: rec, trip: trip }; }
+  finally { lock.releaseLock(); }
+}
+function delRoute_(p) {
+  const list = loadRoutes_(), r = list.find(x => x.key === p.key);
+  if (r) { try { DriveApp.getFileById(r.fid).setTrashed(true); } catch (e) {} writeRoutes_(list.filter(x => x.key !== p.key)); }
+  return { ok: true, routes: loadRoutes_() };
+}
+
 function tripFolder_(id) {
   const it = root_().getFoldersByName('trip_' + id);
   if (!it.hasNext()) throw new Error('找不到案件 ' + id);

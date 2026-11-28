@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z3';
+const APP_VER = '2026-11-28z4';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -199,9 +199,11 @@ async function viewList(){
   TRIP = null; hideTrip(); bar('出差一覽');
   selEnd();
   $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div class="tools"><button class="btn" id="selT" style="min-height:36px;padding:6px 12px">☑ 選取</button></div><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>
+   <button class="btn w" id="routes" style="margin:14px 0 0">🗺 常用路線（共用的 Yahoo 路線／地圖）</button>
    <div class="ver"><span>App ${APP_VER}<br>伺服器 ${esc(CFG.ver||"?")}</span><button class="btn" id="chkup" style="min-height:36px;padding:6px 12px;white-space:nowrap;flex:0 0 auto">🔄 檢查更新</button></div>`;
   $('#new').onclick = newTripSheet;
   $('#chkup').onclick = () => checkUpdate(true);
+  $('#routes').onclick = routesSheet;
   try {
     const r = await call('listTrips');
     const draw = () => {
@@ -314,7 +316,7 @@ function checks(){
     t.kosai.forEach((k,i) => { if (!k.guests || !k.reason) out.push(['bad', `交際 ${i+1}`, '交際相手、使用說明要填完整']); });
   }
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
-  files.forEach(f => { const d = (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
+  files.forEach(f => { const d = (f.ai||{}).doc_type === 'route_search' ? null : (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
   files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：到收據頁點開它，在「對應哪一筆明細」選計程車那筆']); });
   for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
     const x = t.items[i], y = t.items[j];
@@ -699,7 +701,48 @@ async function dropDupFiles(){
   try { await saveNow(); const r = await call('deleteFiles', {id:TRIP.id, fids:drop}); TRIP.files = r.trip.files; } catch(e){}
   return drop.length;
 }
+// 常用路線：案件裡的路線檔自動存進共用資料夾；缺路線的明細自動從資料夾帶入
+let ROUTES = null;
+const rKey = (f, t) => { const n = x => String(x||'').replace(/駅|\s|　/g,'').replace(/\(.*?\)|（.*?）/g,''); return n(f) + '→' + n(t); };
+async function routesSheet(){
+  openSheet('<h2>🗺 常用路線</h2><p class="mut">讀取中…</p>');
+  try { ROUTES = (await call('routes')).routes || []; } catch(e){ openSheet(`<h2>🗺 常用路線</h2><p class="mut">${esc(e.message)}</p>`); return; }
+  const draw = () => openSheet(`<h2>🗺 常用路線</h2>
+    <p class="mut">上傳過的 Yahoo 路線／地圖會自動存在這裡（Google Drive「経費精算/常用路線」）。之後明細有同樣起訖點，會自動帶入，不用再上傳。</p>
+    ${ROUTES.length ? ROUTES.map(r => `<div class="card" style="display:flex;gap:10px;align-items:center;margin-bottom:8px">${r.thumb?`<img src="${esc(r.thumb)}" style="width:56px;height:56px;object-fit:cover;border-radius:8px">`:'<div style="font-size:28px">🗺</div>'}
+      <div style="flex:1;min-width:0"><b>${esc(r.from)} → ${esc(r.to)}</b><div class="mut">${esc(r.subcategory||'')}${r.km?'・'+esc(r.km)+' km':''}${r.amount?'・'+yen(r.amount):''}</div></div>
+      <button class="btn danger" data-dr="${esc(r.key)}" style="min-height:36px;padding:6px 10px">刪除</button></div>`).join('') : '<div class="card empty">還沒有。上傳 Yahoo 路線 PDF 後會自動存進來。</div>'}`, el => {
+    el.querySelectorAll('[data-dr]').forEach(b => b.onclick = async () => {
+      if (!window.confirm('從常用路線刪除？（已經放進案件的不受影響）')) return;
+      try { ROUTES = (await call('delRoute', {key:b.dataset.dr})).routes; draw(); } catch(e){ toast(e.message); }
+    });
+  });
+  draw();
+}
+async function syncRoutes(){
+  try {
+    if (!ROUTES) ROUTES = (await call('routes')).routes || [];
+    let saved = 0, used = 0;
+    for (const f of TRIP.files) {
+      const a = f.ai || {};
+      if (a.doc_type === 'route_search' && a.from && a.to && !f.fromLibrary && !ROUTES.some(r => r.key === rKey(a.from, a.to))) {
+        const r = await call('saveRoute', {id:TRIP.id, fid:f.fid}); ROUTES = r.routes; if (r.saved) saved++;
+      }
+    }
+    const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
+    for (const it of TRIP.items) {
+      if (it.category !== '交通費' || /タクシー|飛行機/.test(it.subcategory||'') || !it.from || !it.to) continue;
+      if ((it.fids||[]).some(x => typeOf(x) === 'route_search')) continue;
+      const r = ROUTES.find(x => x.key === rKey(it.from, it.to)); if (!r) continue;
+      const res = await call('useRoute', {id:TRIP.id, key:r.key});
+      TRIP.files = res.trip.files; it.fids.push(res.file.fid); if (!it.km && r.km) it.km = r.km; used++;
+    }
+    if (used) await saveNow().catch(()=>{});
+    if (saved || used) { render(); toast([saved?`已存 ${saved} 條常用路線`:'', used?`自動帶入 ${used} 條路線`:''].filter(Boolean).join('、'), 4000); }
+  } catch(e){ /* 伺服器還沒更新時略過 */ }
+}
 async function tidyTrip(){
+  syncRoutes();
   { const d = await dropDupFiles(); if (d) { mergeDupItems(); await saveNow().catch(()=>{}); render(); toast(`已自動刪除 ${d} 張完全重複的單據`, 4000); } }
   if (fixUber()) await saveNow().catch(()=>{});
   const pending = TRIP.files.some(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
