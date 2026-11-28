@@ -9,6 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
+const SERVER_VER = '2026-11-28c';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-2.5-flash';
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -49,7 +50,7 @@ function api(action, payload, code) {
   payload = payload || {};
   try {
     switch (action) {
-      case 'ping':       return { ok: true, submitTo: props.getProperty('SUBMIT_TO') || '' };
+      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '' };
       case 'listTrips':  return { ok: true, trips: listTrips_() };
       case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
       case 'saveTrip':   return { ok: true, trip: saveTrip_(payload.trip) };

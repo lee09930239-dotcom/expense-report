@@ -79,10 +79,13 @@ input.i,select.i,textarea.i{width:100%;padding:12px;border:1px solid var(--line)
 .empty{text-align:center;padding:30px 10px;color:var(--mut)}
 .hide{display:none!important}
 a{color:var(--acc)}
+.ver{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px;padding:10px 12px;border-radius:12px;background:#fff;box-shadow:var(--sh);font-size:13px;color:var(--mut)}
+.upd{position:sticky;top:calc(54px + var(--safe-t));z-index:16;background:#fff7e6;color:#8a5a00;padding:10px 16px;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 </style>
 </head>
 <body>
 <div class="bar"><button class="ib hide" id="back" aria-label="戻る">‹</button><h1 id="title">経費精算</h1><button class="ib hide" id="edit" aria-label="編集">✎</button></div>
+<div class="upd hide" id="upd"></div>
 <div class="tabs hide" id="tabs"></div>
 <main id="app"></main>
 <button class="fab hide" id="fab">📷 上傳</button>
@@ -90,6 +93,10 @@ a{color:var(--acc)}
 <div class="sheet-bg" id="sbg"></div><div class="sheet" id="sheet"></div>
 <div id="toast"></div>
 <script>
+/* ===== 版本 ===== */
+const APP_VER = '2026-11-28d';
+const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
+
 /* ===== 規則 ===== */
 const SUBCATS = {
  '交通費':['新幹線','電車','地下鉄','路面電車','バス','タクシー','タクシー(インボイス非対応2026/09以前)','タクシー(インボイス非対応2026/10後)','飛行機(国内予約サイト)','飛行機(海外予約サイト(インボイス非対応2026/09以前)','飛行機(海外予約サイト(インボイス非対応2026/10後)','飛行機(国際便)','ガソリン代','駐車代','ETC','新幹線(海外)','タクシー(海外)','電車(海外)'],
@@ -148,7 +155,7 @@ function viewLogin(){
   $('#go').onclick = async () => {
     CODE = $('#code').value.trim(); if (!embedded()) API_URL = $('#api').value.trim();
     $('#go').disabled = true;
-    try { CFG = await call('ping'); ls.set('exp_code', CODE); ls.set('exp_api', API_URL); viewList(); }
+    try { CFG = await call('ping'); ls.set('exp_code', CODE); ls.set('exp_api', API_URL); viewList(); checkUpdate(false); }
     catch(e){ toast(e.message); $('#go').disabled = false; }
   };
 }
@@ -157,8 +164,10 @@ function viewLogin(){
 function hideTrip(){ $('#tabs').classList.add('hide'); $('#fab').classList.add('hide'); }
 async function viewList(){
   TRIP = null; hideTrip(); bar('出差一覽');
-  $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>`;
+  $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>
+   <div class="ver"><span>App ${APP_VER}<br>伺服器 ${esc(CFG.ver||"?")}</span><button class="btn" id="chkup" style="min-height:36px;padding:6px 12px;white-space:nowrap;flex:0 0 auto">🔄 檢查更新</button></div>`;
   $('#new').onclick = newTripSheet;
+  $('#chkup').onclick = () => checkUpdate(true);
   try {
     const r = await call('listTrips');
     $('#list').innerHTML = r.trips.length ? r.trips.map(t => `<div class="card trip" data-id="${esc(t.id)}">
@@ -430,9 +439,29 @@ function rOut(c){
   });
 }
 
+/* ===== 更新 ===== */
+async function checkUpdate(manual){
+  try {
+    const v = await fetch(PAGES + 'version.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.json());
+    const webNew = v.web && v.web > APP_VER, gasOld = v.gas && CFG.ver && v.gas > CFG.ver;
+    const b = $('#upd');
+    if (webNew) { b.innerHTML = `<span>有新版 ${esc(v.web)}${v.note?'：'+esc(v.note):''}</span><button class="btn" style="min-height:34px;padding:4px 12px" id="doup">更新</button>`; b.classList.remove('hide'); $('#doup').onclick = applyUpdate; }
+    else if (gasOld) { b.innerHTML = `<span>伺服器端（GAS）需要更新到 ${esc(v.gas)}：重貼 Code.gs 並部署新版本</span>`; b.classList.remove('hide'); }
+    else { b.classList.add('hide'); if (manual) toast(`已是最新版 ${APP_VER}`); }
+    if (manual && webNew) applyUpdate();
+  } catch(e){ if (manual) toast('檢查更新失敗：' + e.message); }
+}
+async function applyUpdate(){
+  toast('更新中…');
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+        if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.update(); } catch(e){}
+  if (embedded()) { toast('GAS 版請重新整理頁面'); return; }
+  location.replace(location.pathname + '?v=' + Date.now());
+}
+
 /* ===== 啟動 ===== */
 if ('serviceWorker' in navigator && !embedded() && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
-(CODE && (embedded() || API_URL)) ? call('ping').then(r => { CFG = r; viewList(); }).catch(viewLogin) : viewLogin();
+(CODE && (embedded() || API_URL)) ? call('ping').then(r => { CFG = r; viewList(); checkUpdate(false); }).catch(viewLogin) : viewLogin();
 </script>
 </body>
 </html>

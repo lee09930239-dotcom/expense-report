@@ -44,3 +44,8 @@
    - Variables：`GAS_SCRIPT_ID` = GAS 專案設定裡的「指令碼 ID」；`GAS_DEPLOYMENT_ID` = 部署作業 ID（AKfy… 開頭）
 4. https://script.google.com/home/usersettings 打開「Google Apps Script API」
 程式碼在 `src/`；公司範本與收據不放 repo（.gitignore 已排除 xlsx/pdf）。
+
+## 版本與更新
+- 畫面最下面顯示 App 版本與伺服器（GAS）版本，「🔄 檢查更新」會讀 `docs/version.json`，有新版就清快取重新載入。
+- 改版時：`src/index.html` 的 `APP_VER`、`src/Code.gs` 的 `SERVER_VER`、`docs/version.json` 三處一起改（格式 YYYY-MM-DD＋字母）。
+- 如果 GAS 版本比 version.json 舊，App 上方會提醒「伺服器端需要更新」。
