@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z9c';
+const APP_VER = '2026-11-28z9d';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -455,7 +455,8 @@ $('#up').onchange = e => uploadFiles([...e.target.files]);
 const driveThumb = (fid, w=400) => `https://drive.google.com/thumbnail?id=${encodeURIComponent(fid)}&sz=w${w}`;
 function pvHtml(x){
   const isPdf = /pdf/i.test(x.mime||'') || /\.pdf$/i.test(x.name||'');
-  if (x.thumb) return `<div class="pv"><img src="${esc(x.thumb)}" alt=""></div>`;
+  const rot = ((Number(x.ai && x.ai.rotate) || 0) % 360 + 360) % 360;
+  if (x.thumb) return `<div class="pv"><img src="${esc(x.thumb)}" alt=""${rot?` style="transform:rotate(${rot}deg)"`:''}></div>`;
   thumbQ(x.fid);
   return `<div class="pv" data-pv="${esc(x.fid)}">${isPdf?'📄':'<span class="spin"></span>'}</div>`;
 }
@@ -464,7 +465,7 @@ function thumbQ(fid){
   if (TQ_SEEN.has(fid)) return; TQ_SEEN.add(fid); TQ.push(fid);
   const run = async () => { TQ_RUN++; for (let f; (f = TQ.shift());) {
     try { const r = await call('thumb', {id:TRIP.id, fid:f, w:320}); const rec = TRIP.files.find(x => x.fid === f);
-      if (r.data && rec) { rec.thumb = r.data; document.querySelectorAll(`[data-pv="${f}"]`).forEach(el => el.innerHTML = `<img src="${r.data}" alt="">`); }
+      if (r.data && rec) { rec.thumb = r.data; document.querySelectorAll(`[data-pv="${f}"]`).forEach(el => el.innerHTML = `<img src="${r.data}" alt=""${(rec.ai&&+rec.ai.rotate)?` style="transform:rotate(${+rec.ai.rotate}deg)"`:''}>`); }
       else document.querySelectorAll(`[data-pv="${f}"]`).forEach(el => el.textContent = '🖼');
     } catch(e){ document.querySelectorAll(`[data-pv="${f}"]`).forEach(el => el.textContent = '🖼'); } } TQ_RUN--; };
   if (TQ_RUN < 3) run();
@@ -706,20 +707,21 @@ const UBER_SUB = 'タクシー(インボイス非対応2026/09以前)';
 const isUber = x => /uber/i.test([x.vendor, x.desc, ...(x.fids||[]).map(fid => { const f = TRIP.files.find(y => y.fid === fid); return f && f.ai ? (f.ai.vendor||'') + (f.ai.description||'') : ''; })].join(' '));
 function fixUber(){ let n = 0; TRIP.items.forEach(it => { if (!it.uberDone && isUber(it)) { it.category = '交通費'; it.subcategory = UBER_SUB; it.uber = true; it.uberDone = true; n++; } }); return n; }
 // 完全重複的單據自動刪除：同一個檔案（指紋相同），或 AI 讀到的所有資訊都一樣（含時間或店名）
-function dupFileKey(f){
-  if (!f.ai || f.aiError) return null;
-  const a = f.ai, v = x => String(x == null ? '' : x).replace(/\s/g, '');
-  if (a.receipt_no && a.amount && String(a.receipt_no).replace(/\D/g,'').length >= 4) return ['no', a.doc_type, v(a.receipt_no), a.amount, a.date].map(v).join('|');   // 同一個收據序號＋金額＝同一張
-  if (a.date && a.amount && a.time && a.doc_type !== 'route_search') return ['t', a.doc_type, a.date, a.time, a.amount, a.currency||'JPY'].map(v).join('|');   // 同日同分同金額＝同一張（店名 AI 每次寫法會差一點，不比）
-  if (!a.date || !a.amount || !(a.time || a.vendor || a.t_number)) return null;   // 資訊太少不判斷
-  return [a.doc_type, a.date, a.time, a.amount, a.currency, a.vendor, a.from, a.to, a.t_number, a.distance_km, a.amount_jpy].map(v).join('|');
+// 一張單據的幾種「指紋」，任一個跟別張一樣就算同一張
+function dupFileKeys(f){
+  if (!f.ai) return [];
+  const a = f.ai, v = x => String(x == null ? '' : x).replace(/\s/g, ''), ks = [];
+  if (a.doc_type === 'route_search') return ks;
+  if (a.receipt_no && a.amount && String(a.receipt_no).replace(/\D/g,'').length >= 4) ks.push(['no', v(String(a.receipt_no).replace(/^0+/,'')), +a.amount].join('|'));   // 同一個收據序號＋金額
+  if (a.date && a.amount && a.time) ks.push(['t', a.date, a.time, +a.amount, a.currency||'JPY'].map(v).join('|'));   // 同日同分同金額
+  return ks;
 }
 async function dropDupFiles(){
   const seenMd5 = {}, seenKey = {}, drop = [];
   for (const f of TRIP.files) {
-    const k = dupFileKey(f);
-    if ((f.md5 && seenMd5[f.md5]) || (k && seenKey[k])) { drop.push(f.fid); continue; }
-    if (f.md5) seenMd5[f.md5] = 1; if (k) seenKey[k] = 1;
+    const ks = dupFileKeys(f);
+    if ((f.md5 && seenMd5[f.md5]) || ks.some(k => seenKey[k])) { drop.push(f.fid); continue; }
+    if (f.md5) seenMd5[f.md5] = 1; ks.forEach(k => seenKey[k] = 1);
   }
   if (!drop.length) return 0;
   TRIP.files = TRIP.files.filter(f => !drop.includes(f.fid));
