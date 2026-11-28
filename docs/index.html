@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28r';
+const APP_VER = '2026-11-28s';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -616,17 +616,17 @@ function mergeDupItems(){
   return n;
 }
 // 舊檔沒有時間／裁切資料 → 背景補讀一次（只補欄位，不動已整理好的明細）
-let BACKFILL = false, BF_DONE = false;
+let BACKFILL = false, BF_DONE = false; // jpyRead=2：新版伺服器已看過日圓金額
 async function backfillFiles(){
   if (BACKFILL || !TRIP) return; const tid = TRIP.id;
-  const need = TRIP.files.filter(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !('amount_jpy' in f.ai))) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const need = TRIP.files.filter(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
   BACKFILL = true; let done = 0;
   toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
   const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
     try { const r = await call('reread', {id:tid, fid:f.fid, kind:TRIP.kind}); if (!TRIP || TRIP.id !== tid) return;
       const n = r.trip.files.find(x => x.fid === f.fid);
-      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {time:n.ai.time||null, amount_jpy:n.ai.amount_jpy||null, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
+      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {time:n.ai.time||null, amount_jpy:n.ai.amount_jpy||null, jpyRead:('amount_jpy' in n.ai) ? 2 : 0, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
         TRIP.items.forEach(it => { if ((it.fids||[]).includes(f.fid)) { it.time ||= f.ai.time||''; it.vendor ||= f.ai.vendor||''; setActualYen(it, f.ai.amount_jpy); } }); }
       else if (r.file && r.file.aiError) bfErr = r.file.aiError;
     } catch(e){ bfErr = e.message; } done++; } };
@@ -643,7 +643,7 @@ function syncKosai(){
   return ch;
 }
 async function tidyTrip(){
-  const pending = TRIP.files.some(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !('amount_jpy' in f.ai))) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const pending = TRIP.files.some(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   const n = pending ? 0 : mergeDupItems();   // 還沒補到時間就先不合併，免得把同價的兩趟計程車併在一起
   const ks = syncKosai();
   if (n || ks) { await saveNow().catch(()=>{}); render(); if (n) toast(`已合併 ${n} 筆重複的明細`, 4000); }

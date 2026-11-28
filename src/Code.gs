@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28m';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28n';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -222,7 +222,7 @@ function readDoc_(b64, mime, kind) {
  "time": "HH:MM 收據／刷卡單上的時間（24 小時制），沒有填 null",
  "vendor": "店名或公司",
  "amount": 數字(含稅總額, 原幣),
- "amount_jpy": 數字或 null（單據上另外印有「實際扣款的日圓金額」時填，例如海外刷卡單的 DCC 日圓金額、信用卡明細的日圓請款額；沒有就 null）,
+ "amount_jpy": 數字或 null（單據上另外印有日圓金額時一定要填：例如海外刷卡單印「外幣金額 JPY: 78,922.00」「Transaction Currency: JPY」、DCC、信用卡明細的日圓請款額。照片裡有好幾張單據時，也要看每一張；沒有就 null）,
  "currency": "JPY 或其他 ISO 代碼",
  "t_number": "T 開頭 13 碼登録番号，沒有就空字串",
  "from": "出發站/地點", "to": "到達站/地點",
@@ -281,6 +281,7 @@ ${allSub}
   const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
   const j = JSON.parse(txt);
   if (j.category && SUBCATS[j.category] && SUBCATS[j.category].indexOf(j.subcategory) < 0) j.subcategory = SUBCATS[j.category][0];
+  j.jpyRead = 2;   // 這版有讀日圓實際金額（前端據此判斷要不要重讀舊檔）
   return j;
 }
 
