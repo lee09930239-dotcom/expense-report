@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28p';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28q';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -63,6 +63,7 @@ function api(action, payload, code) {
       case 'exportMeisai': return exportMeisai_(payload.id);
       case 'exportKosai':  return exportKosai_(payload.id);
       case 'exportMeisaiPdf': return exportMeisaiPdf_(payload.id);
+      case 'exportKosaiPdf': return exportKosaiPdf_(payload.id);
       case 'getFile':    return getFile_(payload);
       case 'thumb':      return thumb_(payload);
       case 'savePdf':    return savePdf_(payload);
@@ -264,7 +265,10 @@ ${allSub}
   }
   // 503（太忙）/429（太頻繁）/500：等一下重試，還不行就換備用型號
   for (let i = 0; i < 3 && [429, 500, 503].indexOf(res.getResponseCode()) >= 0; i++) {
-    Utilities.sleep([2000, 5000, 9000][i]);
+    const t = res.getContentText();
+    if (res.getResponseCode() === 429 && /PerDay|per day/i.test(t)) break;          // 每日額度用完 → 等也沒用
+    const d = +((t.match(/"retryDelay":\s*"(\d+)/) || [])[1] || 0);           // Google 告訴我們要等幾秒
+    Utilities.sleep(Math.min(45, Math.max(d, [3, 8, 15][i])) * 1000);
     res = send(model);
   }
   // 還是太忙 → 依序換其他 flash / flash-lite 型號（最多 3 個）
@@ -276,6 +280,9 @@ ${allSub}
     }
   }
   if (res.getResponseCode() !== 200) {
+    const t = res.getContentText();
+    if (res.getResponseCode() === 429 && /PerDay|per day/i.test(t)) throw new Error('Gemini 今天的免費額度用完了（台灣時間下午 4 點重置），之後再按「重新讀取」');
+    if (res.getResponseCode() === 429) throw new Error('Gemini 一分鐘內讀太多張了，稍等 1 分鐘再按「重新讀取」');
     const busy = [429, 500, 503].indexOf(res.getResponseCode()) >= 0;
     throw new Error((busy ? 'Gemini 目前太忙，請稍後按「重新讀取」' : 'Gemini ' + res.getResponseCode()) + '：' + res.getContentText().slice(0, 160));
   }
@@ -450,7 +457,18 @@ function buildMeisai_(id) {
 }
 
 /* ---------- 輸出：交際費内訳書（勾選有交際才用） ---------- */
-function exportKosai_(id) {
+function exportKosai_(id) { const b = buildKosai_(id); return exportXlsx_(b.file, b.name); }
+// 交際費内訳書轉 PDF（放進提交用 PDF）
+function exportKosaiPdf_(id) {
+  const b = buildKosai_(id);
+  const gid = SpreadsheetApp.openById(b.file.getId()).getSheets()[0].getSheetId();
+  const url = 'https://docs.google.com/spreadsheets/d/' + b.file.getId() + '/export?format=pdf&size=A4&portrait=false&fitw=true'
+    + '&gridlines=false&printtitle=false&sheetnames=false&pagenum=UNDEFINED&fzr=false&gid=' + gid
+    + '&top_margin=0.4&bottom_margin=0.4&left_margin=0.4&right_margin=0.4';
+  const blob = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob();
+  return { ok: true, data: Utilities.base64Encode(blob.getBytes()) };
+}
+function buildKosai_(id) {
   const trip = loadTrip_(id);
   const tpl = PropertiesService.getScriptProperties().getProperty('TPL_KOSAI_ID');
   if (!tpl) throw new Error('沒有交際費範本，請重新執行 setup()');
@@ -458,6 +476,7 @@ function exportKosai_(id) {
   if (!rows.length) throw new Error('沒有交際明細');
   if (rows.length > KOSAI_LAST_ROW - KOSAI_FIRST_ROW + 1) throw new Error('交際明細超過 4 筆，請分張');
   const name = '交際費内訳書_' + trip.name;
+  const old = tripFolder_(id).getFilesByName(name); while (old.hasNext()) old.next().setTrashed(true);
   const copy = DriveApp.getFileById(tpl).makeCopy(name, tripFolder_(id));
   const ss = SpreadsheetApp.openById(copy.getId());
   const sh = ss.getSheets()[0];
@@ -474,7 +493,7 @@ function exportKosai_(id) {
     sh.getRange('K' + r + ':M' + r).setValues([[k.reason || '', k.tnum || '', k.appNo || '']]);
   });
   SpreadsheetApp.flush();
-  return exportXlsx_(copy, name);
+  return { file: copy, name: name };
 }
 
 function exportXlsx_(sheetFile, name) {

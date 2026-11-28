@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28v';
+const APP_VER = '2026-11-28w';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -448,7 +448,7 @@ function pendCard(j){
     <div class="mut" style="word-break:break-all">${esc(j.name)}</div><div class="mut">${j.state==='err'?esc(j.err):j.state==='wait'?'':sec+' 秒'}</div></div>`;
 }
 const jobsDone = () => JOB_TOTAL - JOBS.filter(j => j.state!=='err').length;
-function jobsMsg(){ const run = JOBS.filter(j => j.state==='up'||j.state==='prep').length; return `處理中 ${jobsDone()}/${JOB_TOTAL}・同時 ${run} 個（同時 5 個，AI 讀完會自動出現在下面）`; }
+function jobsMsg(){ const run = JOBS.filter(j => j.state==='up'||j.state==='prep').length; return `處理中 ${jobsDone()}/${JOB_TOTAL}・同時 ${run} 個（同時 3 個，AI 讀完會自動出現在下面）`; }
 function jobsPct(){ return JOB_TOTAL ? Math.round(jobsDone()/JOB_TOTAL*100) : 0; }
 function jobsTick(){   // 每秒只更新秒數，不重畫整頁
   if (!$('#pend')) return;
@@ -486,7 +486,7 @@ async function uploadFiles(list){
     }
   };
   if (JOBS.filter(j => j.state==='up'||j.state==='prep').length === 0) {
-    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+    await Promise.all([worker(), worker(), worker()]);
     const errs = JOBS.filter(j => j.state==='err');
     if (TRIP && TRIP.id === tripId) { fixUber(); await saveNow().catch(e => toast(e.message)); tidyTrip(); }
     toast(errs.length ? `完成，但 ${errs.length} 個失敗（卡片上有原因，可重新上傳）` : `✓ ${JOB_TOTAL} 個檔案處理完成`, 4000);
@@ -631,7 +631,7 @@ async function backfillFiles(){
       else if (r.file && r.file.aiError) bfErr = r.file.aiError;
     } catch(e){ bfErr = e.message; } done++; } };
   let bfErr = '';
-  await Promise.all([w(), w(), w(), w(), w()]); BACKFILL = false; BF_DONE = true;
+  await Promise.all([w(), w()]); BACKFILL = false; BF_DONE = true;
   if (bfErr) toast('補讀時間有部分失敗：' + String(bfErr).slice(0, 80), 6000);
   if (TRIP && TRIP.id === tid) { await saveNow().catch(()=>{}); const m = mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); toast(`✓ 時間補好了${m?`，另合併 ${m} 筆重複`:''}`, 3500); }
 }
@@ -721,7 +721,7 @@ function itemSheet(i, isNew){
 /* ----- 交際 ----- */
 const KCOLS = [['date','交際日期','date'],['place','場所'],['guests','交際相手（公司・姓名）'],['members','本社參加者'],['total','總人數','number'],['amount','交際費（円）','number'],['reason','使用說明（目的）'],['tnum','インボイス番号'],['project','プロジェクト番号']];
 function rKosai(){
-  $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">交際費内訳書另交，不上傳 BPM；BPM 摘要不要寫人名。</p>
+  $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">交際費内訳書會一起放進提交用 PDF（在交際收據前一頁）；BPM 摘要不要寫人名。</p>
    <div class="grid">${TRIP.kosai.map((k,i) => `<div class="card item" data-i="${i}"><div class="ic">🍽</div><div class="m"><b>${esc(k.place||'（未填場所）')}</b>
      <span class="mut">${esc(md(k.date||''))}・${esc(k.total||'?')} 人</span><div class="mut">${esc(k.guests||'')}</div></div><div class="a">${yen(k.amount)}</div></div>`).join('')}</div>
    ${TRIP.kosai.length?'':'<div class="card empty">還沒有交際明細</div>'}<button class="btn w" id="add">＋ 新增一筆交際</button>`;
@@ -741,9 +741,9 @@ function kosaiSheet(i){
 function rOut(c){
   const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#app').innerHTML = `${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
-   <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p id="pdfmsg" class="mut" style="margin:8px 0 0"></p></div>
-   <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">照公司範本填好，稅額公式保留。</p><button class="btn pri w" data-x="exportMeisai">下載 Excel</button></div>
-   ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">另交，不上傳 BPM。</p><button class="btn pri w" data-x="exportKosai">下載 Excel</button></div>`:''}</div>
+   <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費内訳書＋交際收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p id="pdfmsg" class="mut" style="margin:8px 0 0"></p></div>
+   <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">已用 App 裡的資料自動填好（不用再填），提交用 PDF 也已經包含。只有要另外交 Excel 檔時才需要下載。</p><button class="btn w" data-x="exportMeisai">下載已填好的 Excel</button></div>
+   ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">已自動填好，提交用 PDF 也已經包含。要另交 Excel 檔時才下載。</p><button class="btn w" data-x="exportKosai">下載已填好的 Excel</button></div>`:''}</div>
    <p id="exmsg" class="mut" style="padding:0 4px"></p>`;
   $('#mkpdf').onclick = async () => {
     const b = $('#mkpdf'), msg = t => $('#pdfmsg').innerHTML = `<span class="spin"></span> ${esc(t)}`;
@@ -887,7 +887,7 @@ async function buildSubmitPdf(log){
       try { const r = await call('reread', {id:TRIP.id, fid:f.fid, kind:TRIP.kind}); const n = r.trip.files.find(x => x.fid === f.fid);
         if (n && n.ai) f.ai = Object.assign({}, f.ai, {box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo}); } catch(e){}
       log(`舊照片補做裁切資料 ${++done}/${need.length}…`); } };
-    await Promise.all([w(), w(), w(), w(), w()]); await saveNow().catch(()=>{});
+    await Promise.all([w(), w()]); await saveNow().catch(()=>{});
   }
   const pages = [], files = TRIP.files, used = new Set();
   const fileById = id => files.find(f => f.fid === id);
@@ -910,10 +910,16 @@ async function buildSubmitPdf(log){
   };
   await docPages(byType('trip_form'), '出張申請書（104）');
   if (TRIP.kind === 'overseas') { await docPages(byType('hotel_flight_request'), '海外航空券・ホテル手配申請書（BPM）'); }
-  // 4. 每筆明細：Yahoo 路線在上、領收書／IC 卡在下
+  // 4. 交際費：先放内訳書，後面緊接交際費的收據；其他明細再往後
   const order = {route_search:0, flight_ticket:1, receipt:2, hotel:3, ic_record:4, other:5};
-  for (let i=0; i<TRIP.items.length; i++){
-    const it = TRIP.items[i];
+  const isK = it => it.category === '交際費';
+  const seq = [...TRIP.items.map((it, i) => [it, i]).filter(([it]) => isK(it)), ...TRIP.items.map((it, i) => [it, i]).filter(([it]) => !isK(it))];
+  if (TRIP.hasKosai && (TRIP.kosai||[]).length) {
+    log('交際費内訳書轉 PDF…');
+    const k = await call('exportKosaiPdf', {id:TRIP.id});
+    for (const c of await pdfToCanvases(b64ToBytes(k.data), 2.2)) { const pg = newPage('l'); fitDraw(pg, c, 40, 40, pg.c.width-80, pg.c.height-80, false); pages.push(pg); }
+  }
+  for (const [it, i] of seq){
     const ev = (it.fids||[]).map(fileById).filter(Boolean).sort((a,b) => (order[(a.ai||{}).doc_type]??9) - (order[(b.ai||{}).doc_type]??9));
     { const seen = new Set(); for (let j = ev.length-1; j >= 0; j--) { const x = ev[j].ai||{};   // 同一張照片傳兩次 → PDF 只放一次
         const k = x.time ? [x.doc_type, x.date, x.time, x.amount].join('|') : ev[j].fid; if (seen.has(k)) { used.add(ev[j].fid); ev.splice(j, 1); } else seen.add(k); } }
