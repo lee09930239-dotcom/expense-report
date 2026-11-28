@@ -9,9 +9,9 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28d';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28e';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
 const KOSAI_FIRST_ROW = 4, KOSAI_LAST_ROW = 7;        // 交際費内訳書 4 列
 
@@ -233,8 +233,10 @@ ${allSub}
   const cache = CacheService.getScriptCache();
   let model = cache.get('gemini_model') || GEMINI_MODEL;
   let res = send(model);
-  if (res.getResponseCode() === 404) {        // Google 會下架舊型號 → 自動找最新的 flash
-    model = pickModel_(key); if (model) { cache.put('gemini_model', model, 21600); res = send(model); }
+  if (res.getResponseCode() === 404) {        // Google 會下架舊型號 → 用錯誤訊息建議的型號，或自動找最新的 flash
+    const hint = (res.getContentText().match(/use models\/([\w.-]+)/) || [])[1];
+    model = hint || pickModel_(key);
+    if (model) { res = send(model); if (res.getResponseCode() === 200) cache.put('gemini_model', model, 21600); }
   }
   if (res.getResponseCode() !== 200) throw new Error('Gemini ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
   const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
