@@ -60,7 +60,9 @@ main{max-width:1100px;margin:0 auto;padding:12px 16px calc(110px + var(--safe-b)
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:12px 16px;cursor:pointer;min-height:46px}
 .btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn.acc{background:var(--acc);border-color:var(--acc);color:#fff}
 .btn.danger{color:var(--bad)}.btn.w{width:100%}.btn:disabled{opacity:.5}
-.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+.row{display:flex;gap:10px}.row>*{flex:1 1 0;min-width:0}
+input[type=date].i{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
 label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 input.i,select.i,textarea.i{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:46px;font-size:16px}
 .sw{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-top:12px;cursor:pointer}
