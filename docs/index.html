@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28p';
+const APP_VER = '2026-11-28q';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -310,6 +310,11 @@ function checks(){
     t.kosai.forEach((k,i) => { if (!k.guests || !k.reason) out.push(['bad', `交際 ${i+1}`, '交際相手、使用說明要填完整']); });
   }
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
+  for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
+    const x = t.items[i], y = t.items[j];
+    if (x.date === y.date && x.category === y.category && !/タクシー|taxi/i.test(x.subcategory+y.subcategory) && nameNear(x.vendor||x.desc, y.vendor||y.desc) && (x.vendor||x.desc) && (y.vendor||y.desc))
+      out.push(['warn', `#${i+1} 和 #${j+1} 可能重複`, `${x.desc||''}／${y.desc||''}（${yen(jpy(x))}・${yen(jpy(y))}）。是同一筆就到明細刪掉一筆`]);
+  }
   const km = t.items.reduce((s,it)=>s+(+it.km||0),0);
   const total = t.items.reduce((s,it)=>s+jpy(it),0);
   const okN = out.filter(o=>o[0]!=='bad').length;
@@ -566,7 +571,16 @@ function dupKey(it){ return [it.date||'', it.currency||'JPY', Math.round(+it.amo
 const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t||''); return m ? +m[1]*60 + +m[2] : null; };
 function nameNear(a, b){ a = String(a||'').replace(/\s/g,''); b = String(b||'').replace(/\s/g,''); if (!a || !b) return true;
   for (let i=0; i+3<=a.length; i++) if (b.includes(a.slice(i, i+3))) return true; return false; }
+// 不同幣別的同一筆（例如訂房網日圓確認信＋飯店台幣收據、台幣收據＋日圓刷卡帳單）：換成日圓差 3% 內、日期重疊、名稱相近
+const isHotel = x => /ホテル|宿泊|hotel|住宿|予約サイト/i.test((x.subcategory||'') + (x.desc||''));
+function overlap(x, y){ const a1 = x.date||'', a2 = x.dateEnd||a1, b1 = y.date||'', b2 = y.dateEnd||b1; return a1 <= b2 && b1 <= a2; }
+function nearYen(x, y){ const a = jpy(x), b = jpy(y); return a > 0 && b > 0 && Math.abs(a - b) <= Math.max(a, b) * 0.03; }
 function isDup(x, y){
+  const taxiXY = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||'') + (y.subcategory||'') + (y.desc||''));
+  if (!taxiXY && dupKey(x) !== dupKey(y) && nearYen(x, y)) {
+    if (isHotel(x) && isHotel(y) && overlap(x, y)) return true;
+    if (x.date === y.date && nameNear(x.vendor || x.desc, y.vendor || y.desc)) return true;
+  }
   if (dupKey(x) !== dupKey(y)) return false;
   // 餐廳等：收據（點餐時間）和刷卡單（結帳時間）可能差 1～2 小時 → 店名一樣就算同一筆；計程車才看時間
   const taxi = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||''));
