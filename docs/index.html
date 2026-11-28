@@ -79,6 +79,11 @@ input.i,select.i,textarea.i{width:100%;padding:12px;border:1px solid var(--line)
 .empty{text-align:center;padding:30px 10px;color:var(--mut)}
 .hide{display:none!important}
 a{color:var(--acc)}
+.selbar{position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;box-shadow:0 -4px 16px rgba(16,32,48,.12);padding:10px 16px calc(10px + var(--safe-b));display:flex;gap:8px;align-items:center}
+.selbar .c{flex:1;font-size:14px;color:var(--mut)}
+.ck{width:24px;height:24px;border-radius:7px;border:2px solid #c3cbd5;flex:0 0 auto;display:grid;place-items:center;color:#fff;font-size:14px;background:#fff}
+.picked .ck{background:var(--acc);border-color:var(--acc)}.picked{outline:2px solid var(--acc)}
+.tools{display:flex;justify-content:flex-end;margin:0 0 8px}
 .ver{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px;padding:10px 12px;border-radius:12px;background:#fff;box-shadow:var(--sh);font-size:13px;color:var(--mut)}
 .upd{position:sticky;top:calc(54px + var(--safe-t));z-index:16;background:#fff7e6;color:#8a5a00;padding:10px 16px;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 </style>
@@ -94,7 +99,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28e';
+const APP_VER = '2026-11-28f';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -160,21 +165,51 @@ function viewLogin(){
   };
 }
 
+/* ===== 多選刪除 ===== */
+let SEL = null;   // {kind:'trips'|'files', ids:Set}
+function selStart(kind){ SEL = {kind, ids:new Set()}; }
+function selEnd(){ SEL = null; const b = $('#selbar'); if (b) b.remove(); $('#fab').classList.toggle('hide', !TRIP); }
+function selBar(all, onDelete, label){
+  let b = $('#selbar'); if (!b) { b = document.createElement('div'); b.id = 'selbar'; b.className = 'selbar'; document.body.appendChild(b); }
+  const n = SEL.ids.size, every = n && n === all.length;
+  b.innerHTML = `<span class="c">已選 ${n} ${label}</span><button class="btn" id="sAll">${every?'全不選':'全選'}</button><button class="btn danger" id="sDel" ${n?'':'disabled'}>刪除</button><button class="btn" id="sX">取消</button>`;
+  $('#fab').classList.add('hide');
+  $('#sAll').onclick = () => { if (every) SEL.ids.clear(); else all.forEach(id => SEL.ids.add(id)); SEL.redraw(); };
+  $('#sX').onclick = () => { selEnd(); SEL_REDRAW(); };
+  $('#sDel').onclick = onDelete;
+}
+let SEL_REDRAW = () => {};
+
 /* ===== 一覽 ===== */
 function hideTrip(){ $('#tabs').classList.add('hide'); $('#fab').classList.add('hide'); }
 async function viewList(){
   TRIP = null; hideTrip(); bar('出差一覽');
-  $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>
+  selEnd();
+  $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div class="tools"><button class="btn" id="selT" style="min-height:36px;padding:6px 12px">☑ 選取</button></div><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>
    <div class="ver"><span>App ${APP_VER}<br>伺服器 ${esc(CFG.ver||"?")}</span><button class="btn" id="chkup" style="min-height:36px;padding:6px 12px;white-space:nowrap;flex:0 0 auto">🔄 檢查更新</button></div>`;
   $('#new').onclick = newTripSheet;
   $('#chkup').onclick = () => checkUpdate(true);
   try {
     const r = await call('listTrips');
-    $('#list').innerHTML = r.trips.length ? r.trips.map(t => `<div class="card trip" data-id="${esc(t.id)}">
-      <div class="ic">${t.kind==='overseas'?'✈️':'🚄'}</div>
-      <div class="t"><b>${esc(t.name)}</b><span class="mut">${esc(t.start)} ～ ${esc(t.end)}</span></div><span class="mut">›</span></div>`).join('')
-      : '<div class="card empty">還沒有出差案件<br>按上面的「新增出差」開始</div>';
-    $$('.trip').forEach(el => el.onclick = () => openTrip(el.dataset.id));
+    const draw = () => {
+      const on = SEL && SEL.kind==='trips';
+      $('#list').innerHTML = r.trips.length ? r.trips.map(t => `<div class="card trip ${on&&SEL.ids.has(t.id)?'picked':''}" data-id="${esc(t.id)}">
+        ${on?`<span class="ck">${SEL.ids.has(t.id)?'✓':''}</span>`:''}<div class="ic">${t.kind==='overseas'?'✈️':'🚄'}</div>
+        <div class="t"><b>${esc(t.name)}</b><span class="mut">${esc(t.start)} ～ ${esc(t.end)}</span></div>${on?'':'<span class="mut">›</span>'}</div>`).join('')
+        : '<div class="card empty">還沒有出差案件<br>按上面的「新增出差」開始</div>';
+      $$('.trip').forEach(el => el.onclick = () => {
+        if (!on) return openTrip(el.dataset.id);
+        SEL.ids.has(el.dataset.id) ? SEL.ids.delete(el.dataset.id) : SEL.ids.add(el.dataset.id); draw();
+      });
+      $('#selT').textContent = on ? '完成' : '☑ 選取';
+      if (on) selBar(r.trips.map(t=>t.id), async () => {
+        if (!window.confirm(`刪除 ${SEL.ids.size} 個出差案件？\n（收據和 Excel 會一起移到 Google Drive 垃圾桶，30 天內可救回）`)) return;
+        try { const x = await call('deleteTrips', {ids:[...SEL.ids]}); toast(`已刪除 ${x.deleted} 件`); viewList(); } catch(e){ toast(e.message); }
+      }, '件');
+    };
+    SEL_REDRAW = draw;
+    $('#selT').onclick = () => { if (SEL) selEnd(); else { selStart('trips'); SEL.redraw = draw; } draw(); };
+    draw();
   } catch(e){ $('#list').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
 }
 function tripForm(t){
@@ -209,7 +244,7 @@ async function openTrip(id){
 }
 function tabsDef(){ return [['check','檢查'],['files','收據'],['items','明細'],...(TRIP.hasKosai?[['kosai','交際']]:[]),['out','輸出']]; }
 function viewTrip(){
-  bar(TRIP.name, {back:viewList, edit:editTripSheet});
+  selEnd(); bar(TRIP.name, {back:viewList, edit:editTripSheet});
   if (!tabsDef().some(t=>t[0]===TAB)) TAB='check';
   $('#tabs').classList.remove('hide'); $('#fab').classList.remove('hide');
   render();
@@ -217,7 +252,7 @@ function viewTrip(){
 function render(){
   const c = checks(); const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#tabs').innerHTML = tabsDef().map(([k,l]) => `<button class="tab ${k===TAB?'on':''}" data-t="${k}">${l}${k==='check'&&bad?`<span class="n">${bad}</span>`:''}</button>`).join('');
-  $$('.tab').forEach(b => b.onclick = () => { TAB=b.dataset.t; ls.set('exp_tab',TAB); render(); window.scrollTo({top:0}); });
+  $$('.tab').forEach(b => b.onclick = () => { selEnd(); TAB=b.dataset.t; ls.set('exp_tab',TAB); render(); window.scrollTo({top:0}); });
   ({check:rCheck, files:rFiles, items:rItems, kosai:rKosai, out:rOut})[TAB](c);
 }
 function editTripSheet(){
@@ -287,13 +322,24 @@ function payHint(){
 function rFiles(){
   const f = TRIP.files;
   $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">收據照片、PDF、IC 卡畫面、Yahoo 路線、104 出差單${TRIP.kind==='overseas'?'、機票、BPM 海外機票飯店需求單':''}都可以丟，AI 會自動分類並填進明細。</p>
+   ${f.length?`<div class="tools"><button class="btn" id="selF" style="min-height:36px;padding:6px 12px">${SEL&&SEL.kind==='files'?'完成':'☑ 選取'}</button></div>`:''}
    ${f.some(x=>x.aiError)?`<button class="btn w" id="rrall" style="margin-bottom:10px">🔄 重新讀取失敗的 ${f.filter(x=>x.aiError).length} 個檔案</button>`:''}
    <div id="upst" class="card hide"><div id="upmsg" class="mut"></div><div class="prog"><i id="upbar"></i></div></div>
    ${f.length ? `<div class="thumbs">${f.map(x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
-     return `<div class="thumb" data-f="${esc(x.fid)}"><div class="ty">${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
+     const pk = SEL && SEL.kind==='files';
+     return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}"><div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
        <div class="mut">${esc(md(a.date||''))} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; }).join('')}</div>`
      : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>'}`;
-  $$('.thumb').forEach(el => el.onclick = () => fileSheet(el.dataset.f));
+  const pk = SEL && SEL.kind==='files';
+  $$('.thumb').forEach(el => el.onclick = () => {
+    if (!pk) return fileSheet(el.dataset.f);
+    SEL.ids.has(el.dataset.f) ? SEL.ids.delete(el.dataset.f) : SEL.ids.add(el.dataset.f); rFiles();
+  });
+  if ($('#selF')) $('#selF').onclick = () => { if (pk) selEnd(); else { selStart('files'); SEL.redraw = rFiles; } SEL_REDRAW = rFiles; rFiles(); };
+  if (pk) selBar(f.map(x=>x.fid), async () => {
+    if (!window.confirm(`刪除 ${SEL.ids.size} 個檔案？（移到 Google Drive 垃圾桶）`)) return;
+    try { await saveNow(); TRIP = (await call('deleteFiles', {id:TRIP.id, fids:[...SEL.ids]})).trip; selEnd(); render(); toast('已刪除'); } catch(e){ toast(e.message); }
+  }, '個檔案');
   if ($('#rrall')) $('#rrall').onclick = () => rereadFiles(f.filter(x=>x.aiError).map(x=>x.fid));
 }
 async function rereadFiles(fids){

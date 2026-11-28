@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28e';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28f';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -55,7 +55,9 @@ function api(action, payload, code) {
       case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
       case 'saveTrip':   return { ok: true, trip: saveTrip_(payload.trip) };
       case 'upload':     return upload_(payload);
-      case 'deleteFile': return deleteFile_(payload);
+      case 'deleteFile': return deleteFile_({ id: payload.id, fids: [payload.fid] });
+      case 'deleteFiles': return deleteFile_(payload);
+      case 'deleteTrips': return deleteTrips_(payload);
       case 'reread':     return reread_(payload);
       case 'rate':       return rate_(payload);
       case 'exportMeisai': return exportMeisai_(payload.id);
@@ -182,16 +184,24 @@ function testGemini() {
   Logger.log('HTTP ' + r.getResponseCode() + '  可用型號：' + pickModel_(key) + '\n' + r.getContentText().slice(0, 300));
 }
 
+// 刪除檔案（可多個）：移到 Drive 垃圾桶，30 天內可從垃圾桶救回
 function deleteFile_(p) {
+  const del = p.fids || [];
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const trip = loadTrip_(p.id);
-    trip.files = (trip.files || []).filter(f => f.fid !== p.fid);
-    (trip.items || []).forEach(it => { it.fids = (it.fids || []).filter(x => x !== p.fid); });
-    try { DriveApp.getFileById(p.fid).setTrashed(true); } catch (e) {}
+    trip.files = (trip.files || []).filter(f => del.indexOf(f.fid) < 0);
+    (trip.items || []).forEach(it => { it.fids = (it.fids || []).filter(x => del.indexOf(x) < 0); });
+    del.forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} });
     writeTrip_(trip);
     return { ok: true, trip: trip };
   } finally { lock.releaseLock(); }
+}
+
+// 刪除出差案件（整個資料夾移到 Drive 垃圾桶）
+function deleteTrips_(p) {
+  const n = (p.ids || []).filter(id => { try { tripFolder_(id).setTrashed(true); return true; } catch (e) { return false; } }).length;
+  return { ok: true, deleted: n };
 }
 
 function readDoc_(b64, mime, kind) {
