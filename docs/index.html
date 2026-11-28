@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28y';
+const APP_VER = '2026-11-28z';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -295,7 +295,8 @@ function checks(){
     if (it.category==='交通費') {
       const taxi = /タクシー/.test(it.subcategory||'');
       // 計程車：發票／收據就是唯一的單據，有附檔就算有收據；佐證缺的是路線地圖（Uber 收據本身有地圖）
-      const rc = taxi ? proofs.some(p => p && p !== 'route_search') : proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
+      const attached = (it.fids||[]).filter(fid => files.some(f => f.fid === fid)).length;   // AI 讀失敗的檔案也算有附
+      const rc = taxi ? (attached > proofs.filter(p => p === 'route_search').length) : proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
       if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, '建議附 IC 卡扣款紀錄']); }
       else if (!rc) out.push(['bad', n, '需要領收書（發票）']);
       if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖：在明細按「🗺 開 Google 地圖」截圖路線上傳（碳盤查用）']);
