@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z9a';
+const APP_VER = '2026-11-28z9b';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -650,7 +650,7 @@ function isDup(x, y){
   // 餐廳等：收據（點餐時間）和刷卡單（結帳時間）可能差 1～2 小時 → 店名一樣就算同一筆；計程車才看時間
   const taxi = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||''));
   if (!taxi && nameNear(x.vendor || x.desc, y.vendor || y.desc) && (x.vendor || x.desc) && (y.vendor || y.desc)) return true;
-  const tx = mins(x.time), ty = mins(y.time);
+  const tx = mins(x.time || itemTime(x)), ty = mins(y.time || itemTime(y));
   if (tx != null && ty != null) return Math.abs(tx - ty) <= 10;
   if (x.km && y.km && +x.km !== +y.km) return false;
   return nameNear(x.vendor || x.desc, y.vendor || y.desc);
@@ -658,6 +658,8 @@ function isDup(x, y){
 function mergeDupItems(){
   if (!TRIP) return 0; const seen = {}, keep = []; let n = 0;
   for (const it of TRIP.items) {
+    // 沒有任何附檔、又跟別筆同日同金額同幣別的 → 是重複刪檔後留下的空殼，拿掉
+    if (it._fromAI && !(it.fids||[]).length && +it.amount && TRIP.items.some(o => o !== it && (o.fids||[]).length && o.date === it.date && +o.amount === +it.amount && (o.currency||'JPY') === (it.currency||'JPY'))) { n++; continue; }
     const a = +it.amount && keep.find(o => isDup(o, it));
     if (a) {
       // 留外幣那筆當主體，日圓那筆當「實際扣款額」
@@ -774,7 +776,17 @@ function clearRouteAmounts(){
   TRIP.items.forEach(it => { if (it._fromAI && +it.amount && (it.fids||[]).length && it.fids.every(x => typeOf(x) === 'route_search')) { it.amount = ''; n++; } });
   return n;
 }
+// AI 把年份讀錯（例如民國年換算錯成 2025）：月日在出差期間內就改成出差那一年
+function fixYears(){
+  const t = TRIP; if (!t.start || !t.end) return 0; let n = 0;
+  const fix = d => { if (!d || d.length < 10 || (d >= t.start && d <= t.end)) return d;
+    for (const y of new Set([t.start.slice(0,4), t.end.slice(0,4)])) { const c = y + d.slice(4); if (c >= t.start && c <= t.end) { n++; return c; } } return d; };
+  t.items.forEach(it => { it.date = fix(it.date); if (it.dateEnd) it.dateEnd = fix(it.dateEnd); });
+  t.files.forEach(f => { if (f.ai && f.ai.date && f.ai.doc_type !== 'route_search') { f.ai.date = fix(f.ai.date); if (f.ai.date_end) f.ai.date_end = fix(f.ai.date_end); } });
+  return n;
+}
 async function tidyTrip(){
+  if (fixYears()) { await saveNow().catch(()=>{}); render(); }
   if (clearRouteAmounts()) { await saveNow().catch(()=>{}); render(); }
   syncRoutes();
   { const d = await dropDupFiles(); if (d) { mergeDupItems(); await saveNow().catch(()=>{}); render(); toast(`已自動刪除 ${d} 張完全重複的單據`, 4000); } }
