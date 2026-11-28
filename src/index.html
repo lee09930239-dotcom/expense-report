@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28n';
+const APP_VER = '2026-11-28o';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -539,16 +539,27 @@ function applyAI(file){
 
 /* ----- 外幣明細自動抓匯率（台灣銀行公開牌告，大概值；公司系統最後會再算） ----- */
 let RATE_BUSY = false;
+// 先問伺服器（台灣銀行），不行就由手機直接抓 open.er-api.com（免金鑰、可跨網域）
+async function getRate(cur, date){
+  let why = '';
+  try { const r = await call('rate', {from:cur, date}); if (r.rate) return r; why = r.error || ''; } catch(e){ why = e.message; }
+  try { const j = await fetch('https://open.er-api.com/v6/latest/' + encodeURIComponent(cur)).then(r => r.json());
+    if (j.rates && j.rates.JPY) return {rate: Math.round(j.rates.JPY*10000)/10000, date: (j.time_last_update_utc||'').slice(5,16), source:'open.er-api.com'}; why += '／備用：' + (j['error-type']||'無資料');
+  } catch(e){ why += '／備用：' + e.message; }
+  return {error: why};
+}
 async function autoRates(){
   if (RATE_BUSY || !TRIP) return; const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate);
-  if (!need.length) return; RATE_BUSY = true; let n = 0;
+  if (!need.length) return; RATE_BUSY = true; let n = 0, err = '';
   const memo = {};
   for (const it of need) {
     const k = it.currency + '|' + (it.date||'');
-    try { memo[k] ||= await call('rate', {from:it.currency, date:it.date}); if (memo[k].rate) { it.rate = memo[k].rate; it.rateSrc = memo[k].source + ' ' + memo[k].date; n++; } } catch(e){}
+    if (!memo[k]) memo[k] = await getRate(it.currency, it.date);
+    if (memo[k].rate) { it.rate = memo[k].rate; it.rateSrc = memo[k].source + ' ' + (memo[k].date||''); n++; } else err = memo[k].error;
   }
   RATE_BUSY = false;
-  if (n) { await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（台灣銀行，大概值）`, 3500); }
+  if (n) { await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（${memo[Object.keys(memo)[0]].source}，大概值）`, 3500); }
+  else if (err) toast('匯率抓不到：' + err, 6000);
 }
 // 同一天、同金額、同幣別的明細＝同一筆（例如收據＋刷卡單、同一張照片傳兩次）→ 合併
 function dupKey(it){ return [it.date||'', it.currency||'JPY', Math.round(+it.amount||0)].join('|'); }
@@ -557,8 +568,12 @@ function nameNear(a, b){ a = String(a||'').replace(/\s/g,''); b = String(b||'').
   for (let i=0; i+3<=a.length; i++) if (b.includes(a.slice(i, i+3))) return true; return false; }
 function isDup(x, y){
   if (dupKey(x) !== dupKey(y)) return false;
+  // 餐廳等：收據（點餐時間）和刷卡單（結帳時間）可能差 1～2 小時 → 店名一樣就算同一筆；計程車才看時間
+  const taxi = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||''));
+  if (!taxi && nameNear(x.vendor || x.desc, y.vendor || y.desc) && (x.vendor || x.desc) && (y.vendor || y.desc)) return true;
   const tx = mins(x.time), ty = mins(y.time);
   if (tx != null && ty != null) return Math.abs(tx - ty) <= 30;
+  if (x.km && y.km && +x.km !== +y.km) return false;
   return nameNear(x.vendor || x.desc, y.vendor || y.desc);
 }
 function mergeDupItems(){
@@ -573,19 +588,23 @@ function mergeDupItems(){
   return n;
 }
 // 舊檔沒有時間／裁切資料 → 背景補讀一次（只補欄位，不動已整理好的明細）
-let BACKFILL = false;
+let BACKFILL = false, BF_DONE = false;
 async function backfillFiles(){
   if (BACKFILL || !TRIP) return; const tid = TRIP.id;
   const need = TRIP.files.filter(f => f.ai && !f.aiError && !('time' in f.ai) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
-  if (!need.length) return; BACKFILL = true; let done = 0;
+  if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
+  BACKFILL = true; let done = 0;
   toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
   const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
     try { const r = await call('reread', {id:tid, fid:f.fid, kind:TRIP.kind}); if (!TRIP || TRIP.id !== tid) return;
       const n = r.trip.files.find(x => x.fid === f.fid);
       if (n && n.ai) { f.ai = Object.assign({}, f.ai, {time:n.ai.time||null, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
         TRIP.items.forEach(it => { if ((it.fids||[]).includes(f.fid)) { it.time ||= f.ai.time||''; it.vendor ||= f.ai.vendor||''; } }); }
-    } catch(e){} done++; } };
-  await Promise.all([w(), w(), w(), w(), w()]); BACKFILL = false;
+      else if (r.file && r.file.aiError) bfErr = r.file.aiError;
+    } catch(e){ bfErr = e.message; } done++; } };
+  let bfErr = '';
+  await Promise.all([w(), w(), w(), w(), w()]); BACKFILL = false; BF_DONE = true;
+  if (bfErr) toast('補讀時間有部分失敗：' + String(bfErr).slice(0, 80), 6000);
   if (TRIP && TRIP.id === tid) { await saveNow().catch(()=>{}); const m = mergeDupItems(); if (m) await saveNow().catch(()=>{}); render(); toast(`✓ 時間補好了${m?`，另合併 ${m} 筆重複`:''}`, 3500); }
 }
 async function tidyTrip(){
@@ -608,7 +627,7 @@ function rItems(c){
      return `<div class="card item" data-i="${i}"><div class="ic">${CAT_IC[x.category]||'🧾'}</div>
       <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date))}${x.time?' '+esc(x.time):''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
       <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:''}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
-      <div class="a">${yen(jpy(x))}</div></div>`; }).join('')}</div>
+      <div class="a">${x.currency&&x.currency!=='JPY'&&!x.rate?'<span class="mut" style="font-size:13px">匯率抓取中</span>':yen(jpy(x))}</div></div>`; }).join('')}</div>
    ${it.length?'':'<div class="card empty">還沒有明細<br>上傳收據會自動產生，也可以手動新增</div>'}
    <button class="btn w" id="add">＋ 手動新增一筆</button>`;
   $$('.item').forEach(el => el.onclick = () => itemSheet(+el.dataset.i));
