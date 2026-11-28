@@ -1,0 +1,5 @@
+.clasp.json
+.clasprc.json
+*.xlsx
+*.pdf
+node_modules/

@@ -1,0 +1,309 @@
+/**
+ * 経費精算 (Expense Report) — GAS backend
+ * 指令碼屬性 (Script Properties):
+ *   ACCESS_CODE     使用者登入碼（自己設定）
+ *   GEMINI_API_KEY  Gemini 金鑰（讀收據用）
+ *   SUBMIT_TO       （選填）正本交給誰，例：広島○○／熊本○○，顯示在付款日提示
+ *   ROOT_FOLDER_ID  setup() 自動寫入
+ *   TPL_MEISAI_ID / TPL_KOSAI_ID  setup() 自動寫入（範本轉成的 Google 試算表）
+ * 進階服務：Drive API (v3) 需開啟。
+ */
+
+const ROOT_NAME = '経費精算';
+const GEMINI_MODEL = 'gemini-2.5-flash';
+const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
+const KOSAI_FIRST_ROW = 4, KOSAI_LAST_ROW = 7;        // 交際費内訳書 4 列
+
+// 細目 → 稅率（與範本 Sheet3 一致）
+const SUBCATS = {
+  '交通費': ['新幹線','電車','地下鉄','路面電車','バス','タクシー','タクシー(インボイス非対応2026/09以前)','タクシー(インボイス非対応2026/10後)',
+            '飛行機(国内予約サイト)','飛行機(海外予約サイト(インボイス非対応2026/09以前)','飛行機(海外予約サイト(インボイス非対応2026/10後)',
+            '飛行機(国際便)','ガソリン代','駐車代','ETC','新幹線(海外)','タクシー(海外)','電車(海外)'],
+  '宿泊費': ['国内予約サイト','海外予約サイト(インボイス非対応)','宿泊税','海外ホテル'],
+  '交際費': ['交際費10%','交際費8%'],
+  '日当':   ['日当'],
+  'その他': ['その他(10%)','その他(インボイス非対応2026/09以前)','その他(インボイス非対応2026/10後)','その他(無税額)']
+};
+
+/* ---------- 入口 ---------- */
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle('経費精算')
+    .setFaviconUrl('https://lee09930239-dotcom.github.io/expense-report/icon-192.png')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// GitHub Pages 版前端用：fetch(POST, text/plain)
+function doPost(e) {
+  let out;
+  try { const req = JSON.parse(e.postData.contents); out = api(req.action, req.payload, req.code); }
+  catch (err) { out = { ok: false, error: String(err && err.message || err) }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// HtmlService 版前端用：google.script.run.api(...)
+function api(action, payload, code) {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('ACCESS_CODE') || code !== props.getProperty('ACCESS_CODE')) return { ok: false, error: '登入碼錯誤' };
+  payload = payload || {};
+  try {
+    switch (action) {
+      case 'ping':       return { ok: true, submitTo: props.getProperty('SUBMIT_TO') || '' };
+      case 'listTrips':  return { ok: true, trips: listTrips_() };
+      case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
+      case 'saveTrip':   return { ok: true, trip: saveTrip_(payload.trip) };
+      case 'upload':     return upload_(payload);
+      case 'deleteFile': return deleteFile_(payload);
+      case 'rate':       return rate_(payload);
+      case 'exportMeisai': return exportMeisai_(payload.id);
+      case 'exportKosai':  return exportKosai_(payload.id);
+      default: return { ok: false, error: 'unknown action ' + action };
+    }
+  } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
+}
+
+/* ---------- 初次設定：在 GAS 編輯器手動執行一次 ---------- */
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  let root;
+  const it = DriveApp.getFoldersByName(ROOT_NAME);
+  root = it.hasNext() ? it.next() : DriveApp.createFolder(ROOT_NAME);
+  props.setProperty('ROOT_FOLDER_ID', root.getId());
+  const conv = (keyword, prop) => {
+    const files = root.getFiles();
+    while (files.hasNext()) {
+      const f = files.next();
+      if (f.getName().indexOf(keyword) < 0 || f.getName().indexOf('[範本]') === 0) continue;
+      if (f.getMimeType() === MimeType.GOOGLE_SHEETS) { props.setProperty(prop, f.getId()); return f.getId(); }  // 上傳時已自動轉成試算表
+      if (/\.xlsx$/i.test(f.getName()) || f.getMimeType() === MimeType.MICROSOFT_EXCEL) {
+        const copy = Drive.Files.copy({ name: '[範本]' + keyword, mimeType: MimeType.GOOGLE_SHEETS, parents: [root.getId()] }, f.getId());
+        props.setProperty(prop, copy.id);
+        return copy.id;
+      }
+    }
+    return null;
+  };
+  const a = conv('出張旅費明細表', 'TPL_MEISAI_ID');
+  const b = conv('交際費', 'TPL_KOSAI_ID');
+  Logger.log('ROOT=%s  明細表範本=%s  交際費範本=%s', root.getId(), a || '找不到（請把 xlsx 放進「経費精算」資料夾）', b || '找不到');
+}
+
+/* ---------- 資料存取：每趟出差一個資料夾 + trip.json ---------- */
+function root_() {
+  const id = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
+  if (!id) throw new Error('尚未執行 setup()');
+  return DriveApp.getFolderById(id);
+}
+function tripFolder_(id) {
+  const it = root_().getFoldersByName('trip_' + id);
+  if (!it.hasNext()) throw new Error('找不到案件 ' + id);
+  return it.next();
+}
+function loadTrip_(id) {
+  const f = tripFolder_(id).getFilesByName('trip.json');
+  return JSON.parse(f.next().getBlob().getDataAsString('UTF-8'));
+}
+function writeTrip_(trip) {
+  const folder = tripFolder_(trip.id);
+  const it = folder.getFilesByName('trip.json');
+  const json = JSON.stringify(trip);
+  if (it.hasNext()) it.next().setContent(json); else folder.createFile('trip.json', json, MimeType.PLAIN_TEXT);
+}
+function listTrips_() {
+  const out = [], it = root_().getFolders();
+  while (it.hasNext()) {
+    const fo = it.next();
+    if (fo.getName().indexOf('trip_') !== 0) continue;
+    const f = fo.getFilesByName('trip.json');
+    if (!f.hasNext()) continue;
+    const t = JSON.parse(f.next().getBlob().getDataAsString('UTF-8'));
+    out.push({ id: t.id, name: t.name, kind: t.kind, start: t.start, end: t.end, updated: t.updated });
+  }
+  return out.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
+}
+function saveTrip_(trip) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    if (!trip.id) {
+      trip.id = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd-HHmmss');
+      const fo = root_().createFolder('trip_' + trip.id);
+      fo.setDescription(trip.name || '');
+      trip.files = []; trip.items = trip.items || [];
+    } else {
+      const cur = loadTrip_(trip.id);
+      trip.files = cur.files;            // 檔案清單以伺服器為準
+    }
+    trip.updated = new Date().toISOString();
+    writeTrip_(trip);
+    return trip;
+  } finally { lock.releaseLock(); }
+}
+
+/* ---------- 上傳 + AI 讀取 ---------- */
+function upload_(p) {
+  const folder = tripFolder_(p.id);
+  const blob = Utilities.newBlob(Utilities.base64Decode(p.data), p.mime, p.name);
+  const file = folder.createFile(blob);
+  file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+  let ai = null, aiError = null;
+  try { ai = readDoc_(p.data, p.mime, p.kind); } catch (err) { aiError = String(err.message || err); }
+  const rec = { fid: file.getId(), name: p.name, mime: p.mime, url: file.getUrl(), at: new Date().toISOString(), ai: ai, aiError: aiError };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const trip = loadTrip_(p.id);
+    trip.files = trip.files || []; trip.files.push(rec);
+    trip.updated = new Date().toISOString();
+    writeTrip_(trip);
+    return { ok: true, file: rec, trip: trip };
+  } finally { lock.releaseLock(); }
+}
+function deleteFile_(p) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const trip = loadTrip_(p.id);
+    trip.files = (trip.files || []).filter(f => f.fid !== p.fid);
+    (trip.items || []).forEach(it => { it.fids = (it.fids || []).filter(x => x !== p.fid); });
+    try { DriveApp.getFileById(p.fid).setTrashed(true); } catch (e) {}
+    writeTrip_(trip);
+    return { ok: true, trip: trip };
+  } finally { lock.releaseLock(); }
+}
+
+function readDoc_(b64, mime, kind) {
+  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!key) throw new Error('未設定 GEMINI_API_KEY');
+  const allSub = Object.keys(SUBCATS).map(c => c + ': ' + SUBCATS[c].join(' / ')).join('\n');
+  const prompt =
+`你是日本公司的經費報銷助手。讀取這份文件（${kind === 'overseas' ? '國外' : '國內'}出差），只回傳 JSON：
+{
+ "doc_type": "receipt|ic_record|route_search|trip_form|hotel_flight_request|flight_ticket|hotel|other",
+ "date": "YYYY-MM-DD 使用日/乘車日/入住日",
+ "date_end": "YYYY-MM-DD 退房日等，沒有就同 date",
+ "vendor": "店名或公司",
+ "amount": 數字(含稅總額, 原幣),
+ "currency": "JPY 或其他 ISO 代碼",
+ "t_number": "T 開頭 13 碼登録番号，沒有就空字串",
+ "from": "出發站/地點", "to": "到達站/地點",
+ "distance_km": 數字或 null（Yahoo 路線情報等會寫 km）,
+ "category": "交通費|宿泊費|交際費|日当|その他",
+ "subcategory": "必須從下列清單擇一",
+ "description": "内訳，日文，例：博多駅→広島駅",
+ "people": 數字或 null（餐飲人數）
+}
+細目清單：
+${allSub}
+規則：
+- 收據上沒有 T 登録番号的日本國內計程車/其他 → 依日期選「インボイス非対応2026/09以前」或「2026/10後」。
+- Agoda/Trip.com 等海外訂房網的日本住宿 → 海外予約サイト(インボイス非対応)；國外飯店 → 海外ホテル。
+- 國際線機票 → 飛行機(国際便)。國外當地交通用 (海外) 細目。
+- 104 系統出差申請單 → doc_type=trip_form；BPM 海外機票飯店需求單 → hotel_flight_request。
+- PASMO/Suica 等 IC 卡扣款畫面 → ic_record；Yahoo!路線情報 → route_search（填 from/to/distance_km/amount）。
+- 讀不到的欄位填 null，不要猜。`;
+  const body = {
+    contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+  };
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent',
+    { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('Gemini ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
+  const j = JSON.parse(txt);
+  if (j.category && SUBCATS[j.category] && SUBCATS[j.category].indexOf(j.subcategory) < 0) j.subcategory = SUBCATS[j.category][0];
+  return j;
+}
+
+/* ---------- 匯率（參考用，ECB 資料） ---------- */
+function rate_(p) {
+  const url = 'https://api.frankfurter.app/' + (p.date || 'latest') + '?from=' + encodeURIComponent(p.from) + '&to=JPY';
+  const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) return { ok: false, error: '匯率查詢失敗' };
+  const j = JSON.parse(res.getContentText());
+  return { ok: true, rate: j.rates.JPY, date: j.date, source: 'ECB (frankfurter.app)' };
+}
+
+/* ---------- 輸出：出張旅費明細表 ---------- */
+function exportMeisai_(id) {
+  const trip = loadTrip_(id);
+  const tpl = PropertiesService.getScriptProperties().getProperty('TPL_MEISAI_ID');
+  if (!tpl) throw new Error('沒有明細表範本，請重新執行 setup()');
+  const items = (trip.items || []).filter(i => !i.kosaiOnly);
+  const max = MEISAI_LAST_ROW - MEISAI_FIRST_ROW + 1;
+  if (items.length > max) throw new Error('明細超過 ' + max + ' 列，請合併或分兩張');
+  const name = '出張旅費明細表_' + trip.name;
+  const copy = DriveApp.getFileById(tpl).makeCopy(name, tripFolder_(id));
+  const ss = SpreadsheetApp.openById(copy.getId());
+  const sh = ss.getSheets()[0];
+  const sample = ss.getSheetByName('出張旅費明細表 出差報銷明細表 (見本)');
+  if (sample) ss.deleteSheet(sample);
+  sh.getRange('A10:A10').clearContent();
+  sh.getRange('C5').setValue(trip.person || '');
+  sh.getRange('G5').setValue(trip.dept || '');
+  sh.getRange('C6').setValue(fmt_(trip.start) + '-' + fmt_(trip.end));
+  sh.getRange('G6').setValue(trip.dest || '');
+  sh.getRange('J6').setValue(trip.purpose || '');
+  // 清空範例列
+  sh.getRange('B' + MEISAI_FIRST_ROW + ':I' + MEISAI_LAST_ROW).clearContent();
+  sh.getRange('L' + MEISAI_FIRST_ROW + ':O' + MEISAI_LAST_ROW).clearContent(); // O=端数差額，需要時手動調整
+  items.forEach((it, i) => {
+    const r = MEISAI_FIRST_ROW + i;
+    sh.getRange('B' + r).setValue(i + 1);
+    sh.getRange('C' + r).setValue(it.category);
+    sh.getRange('D' + r).setValue(it.subcategory);
+    if (it.date) sh.getRange('F' + r).setValue(toDate_(it.date)).setNumberFormat('m/d');
+    if (it.dateEnd || it.date) sh.getRange('G' + r).setValue(toDate_(it.dateEnd || it.date)).setNumberFormat('m/d');
+    sh.getRange('H' + r).setValue(it.desc || '');
+    const foreign = it.currency && it.currency !== 'JPY';
+    if (foreign) {
+      sh.getRange('L' + r).setValue(it.currency);          // 現地通貨
+      sh.getRange('M' + r).setValue(Number(it.rate) || 0);  // 為替レート
+      sh.getRange('N' + r).setValue(Number(it.amount) || 0); // 支払額（原幣）
+      sh.getRange('I' + r).setValue(Math.round((Number(it.amount) || 0) * (Number(it.rate) || 0)));
+    } else {
+      sh.getRange('I' + r).setValue(Number(it.amount) || 0);
+    }
+    // 公式補齊（範本最後一列缺 J/K）
+    sh.getRange('J' + r).setFormula('=I' + r + '-K' + r);
+    sh.getRange('K' + r).setFormula('=Q' + r + '+IF(O' + r + '="",0,O' + r + ')');
+  });
+  SpreadsheetApp.flush();
+  return exportXlsx_(copy, name);
+}
+
+/* ---------- 輸出：交際費内訳書（勾選有交際才用） ---------- */
+function exportKosai_(id) {
+  const trip = loadTrip_(id);
+  const tpl = PropertiesService.getScriptProperties().getProperty('TPL_KOSAI_ID');
+  if (!tpl) throw new Error('沒有交際費範本，請重新執行 setup()');
+  const rows = (trip.kosai || []);
+  if (!rows.length) throw new Error('沒有交際明細');
+  if (rows.length > KOSAI_LAST_ROW - KOSAI_FIRST_ROW + 1) throw new Error('交際明細超過 4 筆，請分張');
+  const name = '交際費内訳書_' + trip.name;
+  const copy = DriveApp.getFileById(tpl).makeCopy(name, tripFolder_(id));
+  const ss = SpreadsheetApp.openById(copy.getId());
+  const sh = ss.getSheets()[0];
+  sh.getRange('A2').setValue('部    門：' + (trip.dept || ''));
+  sh.getRange('D2').setValue('申請者：' + (trip.person || ''));
+  sh.getRange('L12').setValue(trip.person || '');
+  sh.getRange('A' + KOSAI_FIRST_ROW + ':I' + KOSAI_LAST_ROW).clearContent();
+  sh.getRange('K' + KOSAI_FIRST_ROW + ':M' + KOSAI_LAST_ROW).clearContent();
+  rows.forEach((k, i) => {
+    const r = KOSAI_FIRST_ROW + i;
+    sh.getRange('A' + r + ':I' + r).setValues([[k.project || '', (k.date || '').replace(/-/g, '.'), k.place || '', k.guests || '',
+      k.members || '', Number(k.total) || '', Number(k.amount) || 0, Number(k.hotel) || '', Number(k.transport) || '']]);
+    sh.getRange('J' + r).setFormula('=SUM(G' + r + ':I' + r + ')');
+    sh.getRange('K' + r + ':M' + r).setValues([[k.reason || '', k.tnum || '', k.appNo || '']]);
+  });
+  SpreadsheetApp.flush();
+  return exportXlsx_(copy, name);
+}
+
+function exportXlsx_(sheetFile, name) {
+  const url = 'https://docs.google.com/spreadsheets/d/' + sheetFile.getId() + '/export?format=xlsx';
+  const blob = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob().setName(name + '.xlsx');
+  const saved = sheetFile.getParents().next().createFile(blob);
+  return { ok: true, name: name + '.xlsx', data: Utilities.base64Encode(blob.getBytes()), driveUrl: saved.getUrl(), sheetUrl: sheetFile.getUrl() };
+}
+
+function fmt_(s) { return s ? s.replace(/-/g, '/') : ''; }
+function toDate_(s) { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }

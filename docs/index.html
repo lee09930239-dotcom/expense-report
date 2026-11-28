@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16324f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="経費精算">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>経費精算</title>
+<style>
+:root{
+  --bg:#f3f5f8;--card:#fff;--ink:#16202c;--mut:#6a7482;--line:#e3e7ec;
+  --pri:#16324f;--acc:#1f8a70;--acc2:#e7f4f0;--warn:#b7791f;--warn2:#fdf5e6;--bad:#c53030;--bad2:#fdecec;
+  --r:14px;--sh:0 1px 2px rgba(16,32,48,.06),0 4px 14px rgba(16,32,48,.06);
+  --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Microsoft JhengHei",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.bar{position:sticky;top:0;z-index:20;background:var(--pri);color:#fff;padding:calc(10px + var(--safe-t)) 16px 10px;display:flex;align-items:center;gap:10px;min-height:54px}
+.bar h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .ib{background:none;border:0;color:#fff;font-size:22px;padding:4px 8px;border-radius:8px;cursor:pointer}
+.tabs{position:sticky;top:calc(54px + var(--safe-t));z-index:15;background:var(--bg);display:flex;gap:6px;padding:10px 16px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer;color:var(--mut)}
+.tab.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.tab .n{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:12px;text-align:center}
+main{max-width:1100px;margin:0 auto;padding:12px 16px calc(110px + var(--safe-b))}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:16px;margin-bottom:12px}
+.sec{font-size:13px;color:var(--mut);margin:18px 4px 8px;font-weight:600;letter-spacing:.03em}
+.grid{display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:700px){.grid{grid-template-columns:1fr 1fr}}
+@media(min-width:1000px){.grid.g3{grid-template-columns:1fr 1fr 1fr}}
+.trip{display:flex;align-items:center;gap:12px;cursor:pointer}
+.trip .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;background:var(--acc2);flex:0 0 auto}
+.trip .t{flex:1;min-width:0}.trip .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mut{color:var(--mut);font-size:13px}
+.pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;background:#eef1f5;color:var(--mut);margin-right:4px}
+.pill.ok{background:var(--acc2);color:var(--acc)}.pill.bad{background:var(--bad2);color:var(--bad)}.pill.warn{background:var(--warn2);color:var(--warn)}
+.sum{display:flex;gap:16px;align-items:center}
+.ring{--p:0;width:64px;height:64px;border-radius:50%;background:conic-gradient(var(--acc) calc(var(--p)*1%),#e6eaef 0);display:grid;place-items:center;flex:0 0 auto}
+.ring span{width:50px;height:50px;border-radius:50%;background:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px}.kv dt{color:var(--mut)}.kv dd{margin:0}
+.big{font-size:24px;font-weight:700}
+.chk{list-style:none;margin:0;padding:0}
+.chk li{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}.chk li:last-child{border:0}
+.chk .d{width:22px;height:22px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-size:12px;color:#fff}
+.d.ok{background:var(--acc)}.d.bad{background:var(--bad)}.d.warn{background:var(--warn)}
+.item{display:flex;gap:12px;cursor:pointer;align-items:flex-start}
+.item .ic{width:40px;height:40px;border-radius:10px;background:#eef1f5;display:grid;place-items:center;font-size:20px;flex:0 0 auto}
+.item .m{flex:1;min-width:0}.item .m b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .a{text-align:right;font-weight:700;white-space:nowrap}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.thumb{background:#fff;border-radius:12px;box-shadow:var(--sh);padding:10px;cursor:pointer;font-size:13px;min-height:96px;display:flex;flex-direction:column;gap:4px}
+.thumb .ty{font-weight:600;font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:12px 16px;cursor:pointer;min-height:46px}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn.acc{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.danger{color:var(--bad)}.btn.w{width:100%}.btn:disabled{opacity:.5}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+input.i,select.i,textarea.i{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:46px;font-size:16px}
+.sw{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-top:12px;cursor:pointer}
+.sw input{width:22px;height:22px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{flex:1;border:0;background:#fff;padding:12px;cursor:pointer}.seg button.on{background:var(--pri);color:#fff}
+.fab{position:fixed;right:16px;bottom:calc(18px + var(--safe-b));z-index:30;background:var(--acc);color:#fff;border:0;border-radius:999px;padding:16px 22px;font-size:16px;font-weight:600;box-shadow:0 6px 20px rgba(31,138,112,.35);cursor:pointer;display:flex;gap:8px;align-items:center}
+.sheet-bg{position:fixed;inset:0;background:rgba(10,20,30,.4);z-index:40;display:none}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:41;background:#fff;border-radius:18px 18px 0 0;max-height:92vh;overflow:auto;padding:8px 16px calc(20px + var(--safe-b));transform:translateY(100%);transition:transform .22s ease}
+.sheet.on{transform:none}.sheet .grab{width:40px;height:5px;border-radius:3px;background:#d5dbe2;margin:4px auto 10px}
+.sheet h2{font-size:18px;margin:4px 0 6px}
+@media(min-width:700px){.sheet{left:50%;right:auto;bottom:auto;top:50%;width:560px;border-radius:18px;transform:translate(-50%,-40%);opacity:0;pointer-events:none;transition:.18s}.sheet.on{transform:translate(-50%,-50%);opacity:1;pointer-events:auto}}
+.prog{height:4px;background:#e6eaef;border-radius:2px;overflow:hidden;margin-top:8px}.prog i{display:block;height:100%;background:var(--acc);width:0;transition:width .3s}
+#toast{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;display:none;z-index:60;max-width:90vw;font-size:14px}
+.empty{text-align:center;padding:30px 10px;color:var(--mut)}
+.hide{display:none!important}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<div class="bar"><button class="ib hide" id="back" aria-label="戻る">‹</button><h1 id="title">経費精算</h1><button class="ib hide" id="edit" aria-label="編集">✎</button></div>
+<div class="tabs hide" id="tabs"></div>
+<main id="app"></main>
+<button class="fab hide" id="fab">📷 上傳</button>
+<input type="file" id="up" class="hide" multiple accept="image/*,application/pdf">
+<div class="sheet-bg" id="sbg"></div><div class="sheet" id="sheet"></div>
+<div id="toast"></div>
+<script>
+/* ===== 規則 ===== */
+const SUBCATS = {
+ '交通費':['新幹線','電車','地下鉄','路面電車','バス','タクシー','タクシー(インボイス非対応2026/09以前)','タクシー(インボイス非対応2026/10後)','飛行機(国内予約サイト)','飛行機(海外予約サイト(インボイス非対応2026/09以前)','飛行機(海外予約サイト(インボイス非対応2026/10後)','飛行機(国際便)','ガソリン代','駐車代','ETC','新幹線(海外)','タクシー(海外)','電車(海外)'],
+ '宿泊費':['国内予約サイト','海外予約サイト(インボイス非対応)','宿泊税','海外ホテル'],
+ '交際費':['交際費10%','交際費8%'],'日当':['日当'],
+ 'その他':['その他(10%)','その他(インボイス非対応2026/09以前)','その他(インボイス非対応2026/10後)','その他(無税額)']};
+const CAT_IC = {'交通費':'🚄','宿泊費':'🏨','交際費':'🍽','日当':'💴','その他':'🧾'};
+const RAIL = ['新幹線','電車','地下鉄','路面電車','新幹線(海外)','電車(海外)'];
+const NO_RECEIPT_OK = ['地下鉄','路面電車','バス'];
+const PROOF_TYPES = ['receipt','flight_ticket','hotel','ic_record'];
+const DOC = {receipt:['🧾','領收書'],ic_record:['💳','IC卡紀錄'],route_search:['🗺','Yahoo路線'],trip_form:['📝','104出差單'],hotel_flight_request:['✈️','機票飯店需求單'],flight_ticket:['✈️','機票'],hotel:['🏨','住宿'],other:['📎','其他']};
+
+/* ===== 狀態 ===== */
+const ls = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
+let CODE = ls.get('exp_code')||'', API_URL = ls.get('exp_api')||'', CFG = {};
+let TRIP = null, TAB = ls.get('exp_tab')||'check', saveTimer = null;
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yen = n => '¥' + Math.round(+n||0).toLocaleString();
+const md = s => s ? s.slice(5).replace('-','/') : '';
+function toast(m, ms=2600){ const t=$('#toast'); t.textContent=m; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms); }
+const embedded = () => !!(window.google && google.script && google.script.run);
+
+/* ===== API ===== */
+function call(action, payload){
+  if (embedded()) return new Promise((res, rej) => google.script.run.withSuccessHandler(r => r && r.ok ? res(r) : rej(new Error(r ? r.error : 'error'))).withFailureHandler(rej).api(action, payload, CODE));
+  if (!API_URL) return Promise.reject(new Error('請先設定伺服器網址'));
+  return fetch(API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action, payload, code:CODE})})
+    .then(r => r.json()).then(r => { if(!r.ok) throw new Error(r.error); return r; });
+}
+
+/* ===== 共用 UI ===== */
+function bar(title, {back=null, edit=null}={}){
+  $('#title').textContent = title;
+  $('#back').classList.toggle('hide', !back); $('#back').onclick = back;
+  $('#edit').classList.toggle('hide', !edit); $('#edit').onclick = edit;
+}
+function openSheet(html, bind){
+  const s = $('#sheet'); s.innerHTML = '<div class="grab"></div>' + html; $('#sbg').style.display='block';
+  requestAnimationFrame(() => s.classList.add('on')); bind && bind(s);
+}
+function closeSheet(){ $('#sheet').classList.remove('on'); $('#sbg').style.display='none'; }
+$('#sbg').onclick = closeSheet;
+const field = (label, inner) => `<label class="f">${label}</label>${inner}`;
+const inp = (id, v='', type='text', extra='') => `<input class="i" id="${id}" type="${type}" value="${esc(v)}" ${extra}>`;
+const sel = (id, opts, v) => `<select class="i" id="${id}">${opts.map(o => `<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+
+/* ===== 登入 ===== */
+function viewLogin(){
+  hideTrip(); bar('経費精算');
+  $('#app').innerHTML = `<div class="card" style="max-width:440px;margin:30px auto">
+    <div style="text-align:center;font-size:44px">🧾</div><h2 style="text-align:center;margin:4px 0 14px">経費精算</h2>
+    ${embedded() ? '' : field('伺服器網址（GAS /exec）', inp('api', API_URL, 'url', 'placeholder="https://script.google.com/macros/s/…/exec"'))}
+    ${field('登入碼', inp('code', CODE, 'password'))}
+    <p><button class="btn pri w" id="go">登入</button></p></div>`;
+  $('#go').onclick = async () => {
+    CODE = $('#code').value.trim(); if (!embedded()) API_URL = $('#api').value.trim();
+    $('#go').disabled = true;
+    try { CFG = await call('ping'); ls.set('exp_code', CODE); ls.set('exp_api', API_URL); viewList(); }
+    catch(e){ toast(e.message); $('#go').disabled = false; }
+  };
+}
+
+/* ===== 一覽 ===== */
+function hideTrip(){ $('#tabs').classList.add('hide'); $('#fab').classList.add('hide'); }
+async function viewList(){
+  TRIP = null; hideTrip(); bar('出差一覽');
+  $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>`;
+  $('#new').onclick = newTripSheet;
+  try {
+    const r = await call('listTrips');
+    $('#list').innerHTML = r.trips.length ? r.trips.map(t => `<div class="card trip" data-id="${esc(t.id)}">
+      <div class="ic">${t.kind==='overseas'?'✈️':'🚄'}</div>
+      <div class="t"><b>${esc(t.name)}</b><span class="mut">${esc(t.start)} ～ ${esc(t.end)}</span></div><span class="mut">›</span></div>`).join('')
+      : '<div class="card empty">還沒有出差案件<br>按上面的「新增出差」開始</div>';
+    $$('.trip').forEach(el => el.onclick = () => openTrip(el.dataset.id));
+  } catch(e){ $('#list').innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
+}
+function tripForm(t){
+  return `${field('出差名稱', inp('t_name', t.name, 'text', 'placeholder="例：1102-1105 広島出張"'))}
+   ${field('種類', `<div class="seg" id="t_kind"><button data-v="domestic" class="${t.kind!=='overseas'?'on':''}">🚄 國內</button><button data-v="overseas" class="${t.kind==='overseas'?'on':''}">✈️ 國外</button></div>`)}
+   <div class="row"><div>${field('開始日', inp('t_start', t.start, 'date'))}</div><div>${field('結束日', inp('t_end', t.end, 'date'))}</div></div>
+   ${field('出張先', inp('t_dest', t.dest, 'text', 'placeholder="広島オフィス"'))}${field('出差事由', inp('t_purpose', t.purpose))}
+   <div class="row"><div>${field('出張者', inp('t_person', t.person ?? ls.get('exp_person') ?? ''))}</div><div>${field('所属部門', inp('t_dept', t.dept ?? ls.get('exp_dept') ?? ''))}</div></div>
+   <label class="sw"><input type="checkbox" id="t_kosai" ${t.hasKosai?'checked':''}> 這次有交際（請客戶吃飯等，會多一份交際費内訳書）</label>`;
+}
+function readTripForm(t){
+  Object.assign(t, { name:$('#t_name').value.trim(), kind:$('#t_kind .on').dataset.v, start:$('#t_start').value, end:$('#t_end').value,
+    dest:$('#t_dest').value.trim(), purpose:$('#t_purpose').value.trim(), person:$('#t_person').value.trim(), dept:$('#t_dept').value.trim(), hasKosai:$('#t_kosai').checked });
+  ls.set('exp_person', t.person); ls.set('exp_dept', t.dept); return t;
+}
+function bindSeg(s){ s.querySelectorAll('.seg button').forEach(b => b.onclick = () => { b.parentNode.querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); }); }
+function newTripSheet(){
+  openSheet(`<h2>新增出差</h2>${tripForm({})}<p><button class="btn pri w" id="ok">建立</button></p>`, s => {
+    bindSeg(s);
+    $('#ok').onclick = async () => {
+      const t = readTripForm({items:[], kosai:[]});
+      if (!t.name || !t.start || !t.end) return toast('請填名稱和期間');
+      $('#ok').disabled = true;
+      try { TRIP = (await call('saveTrip', {trip:t})).trip; closeSheet(); TAB='check'; viewTrip(); } catch(e){ toast(e.message); $('#ok').disabled=false; }
+    };
+  });
+}
+
+/* ===== 案件 ===== */
+async function openTrip(id){
+  try { TRIP = (await call('getTrip', {id})).trip; TRIP.items ||= []; TRIP.kosai ||= []; TRIP.files ||= []; viewTrip(); } catch(e){ toast(e.message); }
+}
+function tabsDef(){ return [['check','檢查'],['files','收據'],['items','明細'],...(TRIP.hasKosai?[['kosai','交際']]:[]),['out','輸出']]; }
+function viewTrip(){
+  bar(TRIP.name, {back:viewList, edit:editTripSheet});
+  if (!tabsDef().some(t=>t[0]===TAB)) TAB='check';
+  $('#tabs').classList.remove('hide'); $('#fab').classList.remove('hide');
+  render();
+}
+function render(){
+  const c = checks(); const bad = c.list.filter(x=>x[0]==='bad').length;
+  $('#tabs').innerHTML = tabsDef().map(([k,l]) => `<button class="tab ${k===TAB?'on':''}" data-t="${k}">${l}${k==='check'&&bad?`<span class="n">${bad}</span>`:''}</button>`).join('');
+  $$('.tab').forEach(b => b.onclick = () => { TAB=b.dataset.t; ls.set('exp_tab',TAB); render(); window.scrollTo({top:0}); });
+  ({check:rCheck, files:rFiles, items:rItems, kosai:rKosai, out:rOut})[TAB](c);
+}
+function editTripSheet(){
+  openSheet(`<h2>出差資料</h2>${tripForm(TRIP)}<p><button class="btn pri w" id="ok">儲存</button></p>`, s => {
+    bindSeg(s);
+    $('#ok').onclick = () => { readTripForm(TRIP); save(); closeSheet(); viewTrip(); };
+  });
+}
+function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await call('saveTrip', {trip:TRIP}); } catch(e){ toast('儲存失敗：'+e.message); } }, 500); }
+async function saveNow(){ clearTimeout(saveTimer); const r = await call('saveTrip', {trip:TRIP}); TRIP.files = r.trip.files; }
+
+/* ----- 檢查 ----- */
+function checks(){
+  const t = TRIP, out = [], files = t.files||[];
+  const typeOf = fid => ((files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
+  const has = dt => files.filter(f => (f.ai||{}).doc_type===dt).length;
+  const days = t.start && t.end ? Math.round((new Date(t.end)-new Date(t.start))/864e5)+1 : 0;
+  const forms = has('trip_form');
+  out.push([forms>=days?'ok':'bad', `104 出差單 ${forms}/${days} 天`, '一天一張；系統來不及就用紙本出張申請書']);
+  if (!t.items.length) out.push(['bad','還沒有任何明細','上傳收據後會自動產生']);
+  t.items.forEach((it,i) => {
+    const n = `#${i+1} ${it.desc||it.subcategory}`, proofs = (it.fids||[]).map(typeOf);
+    if (!it.amount) out.push(['bad', n, '缺金額']);
+    if (it.category==='交通費') {
+      const rc = proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
+      if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, '建議附 IC 卡扣款紀錄']); }
+      else if (!rc) out.push(['bad', n, '需要領收書']);
+      if (RAIL.includes(it.subcategory) && !it.km) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
+    } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
+    if (it.currency && it.currency!=='JPY' && !it.rate) out.push(['bad', n, '缺匯率']);
+  });
+  if (t.kind==='overseas') {
+    if (!t.items.some(it => it.subcategory==='飛行機(国際便)')) out.push(['bad','國際線機票','明細裡還沒有 飛行機(国際便)']);
+    if (!has('hotel_flight_request')) out.push(['bad','BPM 海外機票飯店需求單','國外出差必附']);
+  }
+  if (t.hasKosai) {
+    if (!t.items.some(it => it.category==='交際費')) out.push(['bad','交際費','明細裡還沒有交際費']);
+    if (!t.kosai.length) out.push(['bad','交際費内訳書','還沒填']);
+    t.kosai.forEach((k,i) => { if (!k.guests || !k.reason) out.push(['bad', `交際 ${i+1}`, '交際相手、使用說明要填完整']); });
+  }
+  if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
+  const km = t.items.reduce((s,it)=>s+(+it.km||0),0);
+  const total = t.items.reduce((s,it)=>s+jpy(it),0);
+  const okN = out.filter(o=>o[0]!=='bad').length;
+  return {list:out, km, total, pct: out.length ? Math.round(okN/out.length*100) : 0};
+}
+const jpy = it => (it.currency && it.currency!=='JPY') ? Math.round((+it.amount||0)*(+it.rate||0)) : (+it.amount||0);
+function rCheck(c){
+  const t = TRIP, bad = c.list.filter(x=>x[0]==='bad');
+  $('#app').innerHTML = `<div class="grid">
+   <div class="card"><div class="sum"><div class="ring" style="--p:${c.pct}"><span>${c.pct}%</span></div>
+     <div><div class="big">${yen(c.total)}</div><div class="mut">${t.items.length} 筆明細・總里程 ${c.km.toFixed(1)} km</div>
+     <div style="margin-top:4px"><span class="pill">${t.kind==='overseas'?'✈️ 國外':'🚄 國內'}</span><span class="pill">${md(t.start)}～${md(t.end)}</span>${t.hasKosai?'<span class="pill">🍽 有交際</span>':''}</div></div></div></div>
+   <div class="card"><dl class="kv"><dt>出張先</dt><dd>${esc(t.dest)||'—'}</dd><dt>事由</dt><dd>${esc(t.purpose)||'—'}</dd><dt>出張者</dt><dd>${esc(t.person)||'—'}　${esc(t.dept)}</dd></dl>
+     <p class="mut" style="margin:10px 0 0">${esc(payHint())}</p></div></div>
+   <div class="sec">${bad.length ? `還缺 ${bad.length} 項` : '✔ 必要文件齊全'}</div>
+   <div class="card"><ul class="chk">${c.list.map(([k,m,s]) => `<li><span class="d ${k}">${k==='ok'?'✓':k==='warn'?'!':'✕'}</span><div><b style="font-weight:600">${esc(m)}</b><div class="mut">${esc(s||'')}</div></div></li>`).join('')}</ul></div>
+   <p class="mut" style="padding:0 4px">提交：明細表＋104 出差單＋收據正本＋碳盤查（BPM 黃色欄位）；出差一律簽到社長。</p>`;
+}
+function payHint(){
+  const d = new Date(), day = d.getDate(), y = d.getFullYear(), m = d.getMonth();
+  const p = day<=5 ? new Date(y,m+1,5) : day<=20 ? new Date(y,m+1,20) : new Date(y,m+2,5);
+  return `今天簽核完成 → 預計 ${p.getMonth()+1}/${p.getDate()} 付款。當月帳款請在 ${m+1}/25 前簽完並交正本${CFG.submitTo ? '（' + CFG.submitTo + '）' : ''}，交完到 BPM 勾選已提交。`;
+}
+
+/* ----- 收據 ----- */
+function rFiles(){
+  const f = TRIP.files;
+  $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">收據照片、PDF、IC 卡畫面、Yahoo 路線、104 出差單${TRIP.kind==='overseas'?'、機票、BPM 海外機票飯店需求單':''}都可以丟，AI 會自動分類並填進明細。</p>
+   <div id="upst" class="card hide"><div id="upmsg" class="mut"></div><div class="prog"><i id="upbar"></i></div></div>
+   ${f.length ? `<div class="thumbs">${f.map(x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
+     return `<div class="thumb" data-f="${esc(x.fid)}"><div class="ty">${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
+       <div class="mut">${esc(md(a.date||''))} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?'<span class="pill bad">AI 讀取失敗</span>':''}</div>`; }).join('')}</div>`
+     : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>'}`;
+  $$('.thumb').forEach(el => el.onclick = () => fileSheet(el.dataset.f));
+}
+function fileSheet(fid){
+  const f = TRIP.files.find(x=>x.fid===fid), a = f.ai||{};
+  openSheet(`<h2>${esc(f.name)}</h2>
+    ${field('文件種類', `<select class="i" id="dt">${Object.keys(DOC).map(k=>`<option value="${k}" ${a.doc_type===k?'selected':''}>${DOC[k][0]} ${DOC[k][1]}</option>`).join('')}</select>`)}
+    <p class="mut">${[a.date, a.vendor, a.from&&a.to?a.from+'→'+a.to:'', a.amount?(a.currency||'JPY')+' '+a.amount:'', a.distance_km?a.distance_km+' km':'', a.t_number].filter(Boolean).map(esc).join('・')}</p>
+    ${f.aiError?`<p class="mut" style="color:var(--bad)">${esc(f.aiError)}</p>`:''}
+    <div class="row"><a class="btn" href="${esc(f.url)}" target="_blank">開啟原檔</a><button class="btn danger" id="del">刪除</button></div>
+    <p><button class="btn pri w" id="ok">完成</button></p>`, () => {
+    $('#ok').onclick = () => { f.ai = f.ai||{}; f.ai.doc_type = $('#dt').value; save(); closeSheet(); render(); };
+    $('#del').onclick = async () => {
+      if (!window.confirm('刪除這個檔案？')) return;
+      try { await saveNow(); TRIP = (await call('deleteFile', {id:TRIP.id, fid})).trip; closeSheet(); render(); } catch(e){ toast(e.message); }
+    };
+  });
+}
+$('#fab').onclick = () => $('#up').click();
+$('#up').onchange = e => uploadFiles([...e.target.files]);
+async function uploadFiles(list){
+  if (!list.length) return;
+  TAB = 'files'; render();
+  const st = () => $('#upst'), msg = () => $('#upmsg'), pb = () => $('#upbar');
+  for (let i=0; i<list.length; i++){
+    const f = list[i];
+    if (st()) { st().classList.remove('hide'); msg().textContent = `上傳＋AI 讀取中 ${i+1}/${list.length}：${f.name}`; pb().style.width = (i/list.length*100)+'%'; }
+    try { const {data, mime} = await toB64(f); const r = await call('upload', {id:TRIP.id, name:f.name, mime, data, kind:TRIP.kind}); TRIP.files = r.trip.files; applyAI(r.file); }
+    catch(e){ toast(f.name+'：'+e.message, 4000); }
+  }
+  $('#up').value = '';
+  await saveNow().catch(e => toast(e.message));
+  render(); toast(`已處理 ${list.length} 個檔案`);
+}
+function toB64(file){
+  return new Promise((res, rej) => {
+    if (!file.type.startsWith('image/')) { const fr = new FileReader(); fr.onload = () => res({data:fr.result.split(',')[1], mime:file.type||'application/pdf'}); fr.onerror = rej; fr.readAsDataURL(file); return; }
+    const img = new Image(); img.onload = () => {
+      const k = Math.min(1, 1800/Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width*k); c.height = Math.round(img.height*k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      res({data:c.toDataURL('image/jpeg', .85).split(',')[1], mime:'image/jpeg'}); URL.revokeObjectURL(img.src);
+    }; img.onerror = rej; img.src = URL.createObjectURL(file);
+  });
+}
+const normSt = s => String(s||'').replace(/駅|\s/g,'').replace(/\(.*?\)|（.*?）/g,'');
+function applyAI(file){
+  const a = file.ai; if (!a) return;
+  const items = TRIP.items;
+  const same = it => a.from && it.from && normSt(it.from)===normSt(a.from) && normSt(it.to)===normSt(a.to);
+  const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
+  if (a.doc_type === 'route_search') { const hit = items.filter(same); if (hit.length) { hit.forEach(it => { it.km = a.distance_km; it.fids.push(file.fid); }); return; } }
+  if (a.doc_type === 'ic_record') { const hit = items.find(it => same(it) && it.date===a.date); if (hit) { hit.fids.push(file.fid); return; } }
+  if (['receipt','flight_ticket'].includes(a.doc_type)) {
+    const hit = items.find(it => same(it) && !(it.fids||[]).some(x => ['receipt','flight_ticket'].includes(typeOf(x))));
+    if (hit) { Object.assign(hit, {amount:a.amount||hit.amount, category:a.category||hit.category, subcategory:a.subcategory||hit.subcategory, date:a.date||hit.date, dateEnd:a.date_end||a.date||hit.dateEnd, tnum:a.t_number||''}); hit.fids.push(file.fid); return; }
+  }
+  if (['receipt','flight_ticket','hotel','ic_record','route_search'].includes(a.doc_type) && a.amount) {
+    items.push({ category:a.category||'交通費', subcategory:a.subcategory||'', date:a.date||TRIP.start, dateEnd:a.date_end||a.date,
+      from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
+      amount:a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', fids:[file.fid] });
+    if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:a.amount, total:a.people||'', tnum:a.t_number||''});
+  }
+}
+
+/* ----- 明細 ----- */
+function yahooUrl(it){
+  if (!it.from || !it.to) return '';
+  const [y,m,d] = (it.date||'').split('-');
+  return `https://transit.yahoo.co.jp/search/result?from=${encodeURIComponent(it.from)}&to=${encodeURIComponent(it.to)}&y=${y||''}&m=${m||''}&d=${d||''}&hh=09&m1=0&m2=0&type=1&ticket=ic`;
+}
+function rItems(c){
+  const it = TRIP.items;
+  $('#app').innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="mut">合計</div><div class="big">${yen(c.total)}</div></div><div class="mut" style="text-align:right">${it.length}/17 列<br>${c.km.toFixed(1)} km</div></div>
+   <div class="grid">${it.map((x,i) => { const n = (x.fids||[]).length;
+     return `<div class="card item" data-i="${i}"><div class="ic">${CAT_IC[x.category]||'🧾'}</div>
+      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date))}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}</span>
+      <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:''}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
+      <div class="a">${yen(jpy(x))}</div></div>`; }).join('')}</div>
+   ${it.length?'':'<div class="card empty">還沒有明細<br>上傳收據會自動產生，也可以手動新增</div>'}
+   <button class="btn w" id="add">＋ 手動新增一筆</button>`;
+  $$('.item').forEach(el => el.onclick = () => itemSheet(+el.dataset.i));
+  $('#add').onclick = () => { TRIP.items.push({category:'交通費', subcategory:'電車', date:TRIP.start, currency:'JPY', fids:[]}); itemSheet(TRIP.items.length-1, true); };
+}
+function itemSheet(i, isNew){
+  const x = TRIP.items[i], ov = TRIP.kind==='overseas';
+  openSheet(`<h2>${isNew?'新增明細':'明細 #'+(i+1)}</h2>
+    <div class="row"><div>${field('類別', sel('c', Object.keys(SUBCATS), x.category))}</div><div>${field('細目（決定稅率）', sel('s', SUBCATS[x.category]||[], x.subcategory))}</div></div>
+    <div class="row"><div>${field('日付(起)', inp('d1', x.date, 'date'))}</div><div>${field('日付(迄)', inp('d2', x.dateEnd||x.date, 'date'))}</div></div>
+    <div id="tr" class="${x.category==='交通費'?'':'hide'}"><div class="row"><div>${field('起點', inp('fr', x.from))}</div><div>${field('終點', inp('to', x.to))}</div></div>
+      <p id="yh" style="margin:8px 0 0"></p></div>
+    ${field('内訳（場所）', inp('ds', x.desc))}
+    <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
+    ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div><p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
+    <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
+    const yh = () => { const u = yahooUrl({from:$('#fr').value, to:$('#to').value, date:$('#d1').value}); $('#yh').innerHTML = u && RAIL.includes($('#s').value) ? `<a class="btn w" href="${u}" target="_blank">🗺 開 Yahoo 路線（存成 PDF 再上傳）</a>` : ''; };
+    $('#c').onchange = () => { $('#s').innerHTML = SUBCATS[$('#c').value].map(o=>`<option>${esc(o)}</option>`).join(''); $('#tr').classList.toggle('hide', $('#c').value!=='交通費'); yh(); };
+    ['#fr','#to','#d1','#s'].forEach(s => $(s).addEventListener('change', yh)); yh();
+    if (ov) $('#getrate').onclick = async () => {
+      const cu = $('#cu').value.trim().toUpperCase(); if (!cu || cu==='JPY') return toast('先填幣別，例如 TWD、USD');
+      try { const r = await call('rate', {from:cu, date:$('#d1').value}); $('#rt').value = r.rate; toast(`參考匯率 ${r.rate}（${r.date}）。公司指定匯率不同時請改`, 5000); } catch(e){ toast(e.message); }
+    };
+    $('#ok').onclick = () => {
+      Object.assign(x, {category:$('#c').value, subcategory:$('#s').value, date:$('#d1').value, dateEnd:$('#d2').value, from:$('#fr').value.trim(), to:$('#to').value.trim(),
+        desc:$('#ds').value.trim() || ($('#fr').value && $('#to').value ? `${$('#fr').value.trim()}→${$('#to').value.trim()}` : ''), amount:$('#am').value, km:$('#km').value});
+      if (ov) Object.assign(x, {currency:$('#cu').value.trim().toUpperCase()||'JPY', rate:$('#rt').value});
+      save(); closeSheet(); render();
+    };
+    $('#del').onclick = () => { TRIP.items.splice(i,1); save(); closeSheet(); render(); };
+  });
+  if (isNew) $('#sbg').onclick = () => { closeSheet(); render(); $('#sbg').onclick = closeSheet; };
+}
+
+/* ----- 交際 ----- */
+const KCOLS = [['date','交際日期','date'],['place','場所'],['guests','交際相手（公司・姓名）'],['members','本社參加者'],['total','總人數','number'],['amount','交際費（円）','number'],['reason','使用說明（目的）'],['tnum','インボイス番号'],['project','プロジェクト番号']];
+function rKosai(){
+  $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">交際費内訳書另交，不上傳 BPM；BPM 摘要不要寫人名。</p>
+   <div class="grid">${TRIP.kosai.map((k,i) => `<div class="card item" data-i="${i}"><div class="ic">🍽</div><div class="m"><b>${esc(k.place||'（未填場所）')}</b>
+     <span class="mut">${esc(md(k.date||''))}・${esc(k.total||'?')} 人</span><div class="mut">${esc(k.guests||'')}</div></div><div class="a">${yen(k.amount)}</div></div>`).join('')}</div>
+   ${TRIP.kosai.length?'':'<div class="card empty">還沒有交際明細</div>'}<button class="btn w" id="add">＋ 新增一筆交際</button>`;
+  $$('.item').forEach(el => el.onclick = () => kosaiSheet(+el.dataset.i));
+  $('#add').onclick = () => { TRIP.kosai.push({date:TRIP.start}); kosaiSheet(TRIP.kosai.length-1); };
+}
+function kosaiSheet(i){
+  const k = TRIP.kosai[i];
+  openSheet(`<h2>交際 #${i+1}</h2>${KCOLS.map(([f,l,t]) => field(l, f==='reason' ? `<textarea class="i" id="k_${f}" rows="3">${esc(k[f])}</textarea>` : inp('k_'+f, k[f], t||'text'))).join('')}
+    <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
+    $('#ok').onclick = () => { KCOLS.forEach(([f]) => k[f] = $('#k_'+f).value.trim()); save(); closeSheet(); render(); };
+    $('#del').onclick = () => { TRIP.kosai.splice(i,1); save(); closeSheet(); render(); };
+  });
+}
+
+/* ----- 輸出 ----- */
+function rOut(c){
+  const bad = c.list.filter(x=>x[0]==='bad').length;
+  $('#app').innerHTML = `${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
+   <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">照公司範本填好，稅額公式保留。</p><button class="btn pri w" data-x="exportMeisai">下載 Excel</button></div>
+   ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">另交，不上傳 BPM。</p><button class="btn pri w" data-x="exportKosai">下載 Excel</button></div>`:''}</div>
+   <p id="exmsg" class="mut" style="padding:0 4px"></p>`;
+  $$('[data-x]').forEach(b => b.onclick = async () => {
+    b.disabled = true; $('#exmsg').textContent = '產生中…';
+    try { await saveNow(); const r = await call(b.dataset.x, {id:TRIP.id});
+      const a = document.createElement('a'); a.href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,'+r.data; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+      $('#exmsg').innerHTML = `已下載，也存在 Drive：<a href="${esc(r.driveUrl)}" target="_blank">${esc(r.name)}</a>`;
+    } catch(e){ $('#exmsg').textContent = e.message; }
+    b.disabled = false;
+  });
+}
+
+/* ===== 啟動 ===== */
+if ('serviceWorker' in navigator && !embedded() && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+(CODE && (embedded() || API_URL)) ? call('ping').then(r => { CFG = r; viewList(); }).catch(viewLogin) : viewLogin();
+</script>
+</body>
+</html>
