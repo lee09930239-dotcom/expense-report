@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28t';
+const APP_VER = '2026-11-28u';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -661,13 +661,20 @@ function rItems(c){
   $('#app').innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="mut">合計</div><div class="big">${yen(c.total)}</div></div><div class="mut" style="text-align:right">${it.length}/17 列<br>${c.km.toFixed(1)} km</div></div>
    <div class="grid">${it.map((x,i) => { const n = (x.fids||[]).length;
      return `<div class="card item" data-i="${i}"><div class="ic">${CAT_IC[x.category]||'🧾'}</div>
-      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date))}${x.time?' '+esc(x.time):''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
+      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date))}${itemTime(x)?' <b style="color:var(--ink)">'+esc(itemTime(x))+'</b>':''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
       <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:''}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
       <div class="a">${x.currency&&x.currency!=='JPY'&&!x.rate?'<span class="mut" style="font-size:13px">匯率抓取中</span>':yen(jpy(x))}</div></div>`; }).join('')}</div>
    ${it.length?'':'<div class="card empty">還沒有明細<br>上傳收據會自動產生，也可以手動新增</div>'}
    <button class="btn w" id="add">＋ 手動新增一筆</button>`;
   $$('.item').forEach(el => el.onclick = () => itemSheet(+el.dataset.i));
   $('#add').onclick = () => { TRIP.items.push({category:'交通費', subcategory:'電車', date:TRIP.start, currency:'JPY', fids:[]}); itemSheet(TRIP.items.length-1, true); };
+}
+// 明細的時間：自己有就用，沒有就拿附檔 AI 讀到的乘車／開票時間
+function itemTime(x){ if (x.time) return x.time; for (const fid of (x.fids||[])) { const f = TRIP.files.find(y => y.fid === fid); if (f && f.ai && f.ai.time) return f.ai.time; } return ''; }
+function evidenceHtml(x){
+  const fs = (x.fids||[]).map(fid => TRIP.files.find(y => y.fid === fid)).filter(Boolean);
+  if (!fs.length) return '<p class="mut">沒有附檔</p>';
+  return `<div class="thumbs" style="margin:6px 0 10px">${fs.map(f => { const a = f.ai||{}; return `<div class="thumb" data-ef="${esc(f.fid)}">${pvHtml(f)}<div class="mut">${esc(md(a.date||''))} <b style="color:var(--ink)">${esc(a.time||'')}</b> ${esc(a.vendor||'')}</div></div>`; }).join('')}</div>`;
 }
 function itemSheet(i, isNew){
   const x = TRIP.items[i], ov = TRIP.kind==='overseas';
@@ -677,18 +684,21 @@ function itemSheet(i, isNew){
     <div id="tr" class="${x.category==='交通費'?'':'hide'}"><div class="row"><div>${field('起點', inp('fr', x.from))}</div><div>${field('終點', inp('to', x.to))}</div></div>
       <p id="yh" style="margin:8px 0 0"></p></div>
     ${field('内訳（場所）', inp('ds', x.desc))}
+    ${field('時間（乘車／開票）', inp('tm', itemTime(x), 'time'))}
+    <div class="mut" style="margin-top:8px">附檔（點開看原檔）</div>${evidenceHtml(x)}
     <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
     ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div>${field('實際日圓金額（刷卡單上的 JPY，有就填，會優先用）', inp('jy', x.jpyFixed||'', 'number', 'inputmode="numeric"'))}<p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
     const yh = () => { const u = yahooUrl({from:$('#fr').value, to:$('#to').value, date:$('#d1').value}); $('#yh').innerHTML = u && RAIL.includes($('#s').value) ? `<a class="btn w" href="${u}" target="_blank">🗺 開 Yahoo 路線（存成 PDF 再上傳）</a>` : ''; };
     $('#c').onchange = () => { $('#s').innerHTML = SUBCATS[$('#c').value].map(o=>`<option>${esc(o)}</option>`).join(''); $('#tr').classList.toggle('hide', $('#c').value!=='交通費'); yh(); };
     ['#fr','#to','#d1','#s'].forEach(s => $(s).addEventListener('change', yh)); yh();
+    $$('[data-ef]').forEach(el => el.onclick = () => { const f = TRIP.files.find(y => y.fid === el.dataset.ef); if (f) window.open(f.url, '_blank'); });
     if (ov) $('#getrate').onclick = async () => {
       const cu = $('#cu').value.trim().toUpperCase(); if (!cu || cu==='JPY') return toast('先填幣別，例如 TWD、USD');
       try { const r = await call('rate', {from:cu, date:$('#d1').value}); $('#rt').value = r.rate; toast(`參考匯率 ${r.rate}（${r.source} ${r.date}）`, 5000); } catch(e){ toast(e.message); }
     };
     $('#ok').onclick = () => {
-      Object.assign(x, {category:$('#c').value, subcategory:$('#s').value, date:$('#d1').value, dateEnd:$('#d2').value, from:$('#fr').value.trim(), to:$('#to').value.trim(),
+      Object.assign(x, {time:$('#tm').value, category:$('#c').value, subcategory:$('#s').value, date:$('#d1').value, dateEnd:$('#d2').value, from:$('#fr').value.trim(), to:$('#to').value.trim(),
         desc:$('#ds').value.trim() || ($('#fr').value && $('#to').value ? `${$('#fr').value.trim()}→${$('#to').value.trim()}` : ''), amount:$('#am').value, km:$('#km').value});
       const oldR = String(x.rate), oldA = String(x.amount);
       if (ov) Object.assign(x, {currency:$('#cu').value.trim().toUpperCase()||'JPY', rate:$('#rt').value});
