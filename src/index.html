@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z7';
+const APP_VER = '2026-11-28z8';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -267,7 +267,29 @@ function viewTrip(){
   $('#tabs').classList.remove('hide'); $('#fab').classList.remove('hide');
   render();
 }
+// 排序：先項目（類別→細目），再日期、時間
+const CAT_ORDER = () => Object.keys(SUBCATS);
+const DOC_ORDER = ['trip_form','hotel_flight_request','flight_ticket','hotel','receipt','ic_record','other','route_search'];
+function itemOrder(a, b){
+  const co = CAT_ORDER(), ca = co.indexOf(a.category), cb = co.indexOf(b.category);
+  if (ca !== cb) return (ca < 0 ? 99 : ca) - (cb < 0 ? 99 : cb);
+  const sl = SUBCATS[a.category] || [], sa = sl.indexOf(a.subcategory), sb = sl.indexOf(b.subcategory);
+  if (sa !== sb) return (sa < 0 ? 99 : sa) - (sb < 0 ? 99 : sb);
+  return ((a.date||'') + (itemTime(a)||'')).localeCompare((b.date||'') + (itemTime(b)||''));
+}
+function fileOrder(x, y){
+  const a = x.ai||{}, b = y.ai||{}, da = DOC_ORDER.indexOf(a.doc_type), db = DOC_ORDER.indexOf(b.doc_type);
+  if (da !== db) return (da < 0 ? 98 : da) - (db < 0 ? 98 : db);
+  const r = itemOrder({category:a.category, subcategory:a.subcategory, date:'', fids:[]}, {category:b.category, subcategory:b.subcategory, date:'', fids:[]});
+  if (r) return r;
+  return ((a.date||'') + (a.time||'')).localeCompare((b.date||'') + (b.time||''));
+}
+function sortItems(){
+  if ($('#sheet').classList.contains('on')) return;   // 明細視窗開著時不動順序（編號會跑掉）
+  TRIP.items.sort(itemOrder);
+}
 function render(){
+  if (TRIP && TRIP.items) sortItems();
   const c = checks(); const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#tabs').innerHTML = tabsDef().map(([k,l]) => `<button class="tab ${k===TAB?'on':''}" data-t="${k}">${l}${k==='check'&&bad?`<span class="n">${bad}</span>`:''}</button>`).join('');
   $$('.tab').forEach(b => b.onclick = () => { selEnd(); TAB=b.dataset.t; ls.set('exp_tab',TAB); render(); window.scrollTo({top:0}); });
@@ -358,12 +380,12 @@ function rFiles(){
    ${f.some(x=>x.aiError)?`<button class="btn w" id="rrall" style="margin-bottom:10px">🔄 重新讀取失敗的 ${f.filter(x=>x.aiError).length} 個檔案</button>`:''}
    <div id="upst" class="card jobbar ${JOBS.length?'':'hide'}"><div id="upmsg" style="font-size:14px">${jobsMsg()}</div><div class="prog"><i id="upbar" style="width:${jobsPct()}%"></i></div></div>
    <div class="thumbs" id="pend" style="margin-bottom:10px">${JOBS.map(pendCard).join('')}</div>
-   ${f.length ? (() => { const isR = x => (x.ai||{}).doc_type === 'route_search', rec = f.filter(x => !isR(x)), rt = f.filter(isR);
+   ${f.length ? (() => { const isR = x => (x.ai||{}).doc_type === 'route_search', rec = f.filter(x => !isR(x)).sort(fileOrder), rt = f.filter(isR).sort(fileOrder);
      const card = x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      const pk = SEL && SEL.kind==='files';
      if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
      return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||''))}${a.time?' <b style="color:var(--ink)">'+esc(a.time)+'</b>':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; };
+       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; };
      return `${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:''}
      ${rt.length?`<h3 style="margin:18px 4px 4px">🗺 路線・地圖（碳盤查用，不算金額）</h3><p class="mut" style="margin:0 4px 10px">金額以 IC 卡紀錄／收據為準。</p><div class="thumbs">${rt.map(card).join('')}</div>`:''}`; })()
      : (JOBS.length ? '' : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>')}`;
@@ -778,8 +800,8 @@ function rItems(c){
   $('#app').innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="mut">合計</div><div class="big">${yen(c.total)}</div></div><div class="mut" style="text-align:right">${it.length}/17 列<br>${c.km.toFixed(1)} km</div></div>
    <div class="grid">${it.map((x,i) => { const n = (x.fids||[]).length;
      return `<div class="card item" data-i="${i}"><div class="ic">${CAT_IC[x.category]||'🧾'}</div>
-      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date))}${itemTime(x)?' <b style="color:var(--ink)">'+esc(itemTime(x))+'</b>':''}${x.uber?' <span class="pill" style="background:#111;color:#fff">Uber 7.84%</span>':''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
-      <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:''}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
+      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date)||'--/--')} <b style="color:var(--ink)">${esc(itemTime(x)||'--:--')}</b>${x.uber?' <span class="pill" style="background:#111;color:#fff">Uber 7.84%</span>':''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
+      <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:(x.category==='交通費'?'<span class="pill" style="opacity:.6">-- km</span>':'')}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
       <div class="a">${x.currency&&x.currency!=='JPY'&&!x.rate?'<span class="mut" style="font-size:13px">匯率抓取中</span>':yen(jpy(x))}</div></div>`; }).join('')}</div>
    ${it.length?'':'<div class="card empty">還沒有明細<br>上傳收據會自動產生，也可以手動新增</div>'}
    <button class="btn w" id="add">＋ 手動新增一筆</button>`;
@@ -791,7 +813,7 @@ function itemTime(x){ if (x.time) return x.time; for (const fid of (x.fids||[]))
 function evidenceHtml(x){
   const fs = (x.fids||[]).map(fid => TRIP.files.find(y => y.fid === fid)).filter(Boolean);
   if (!fs.length) return '<p class="mut">沒有附檔</p>';
-  return `<div class="thumbs" style="margin:6px 0 10px">${fs.map(f => { const a = f.ai||{}; return `<div class="thumb" data-ef="${esc(f.fid)}">${pvHtml(f)}<div class="mut">${esc(md(a.date||''))} <b style="color:var(--ink)">${esc(a.time||'')}</b> ${esc(a.vendor||'')}</div></div>`; }).join('')}</div>`;
+  return `<div class="thumbs" style="margin:6px 0 10px">${fs.map(f => { const a = f.ai||{}; return `<div class="thumb" data-ef="${esc(f.fid)}">${pvHtml(f)}<div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div></div>`; }).join('')}</div>`;
 }
 function itemSheet(i, isNew){
   const x = TRIP.items[i], ov = TRIP.kind==='overseas';
