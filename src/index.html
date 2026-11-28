@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28w';
+const APP_VER = '2026-11-28x';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -293,9 +293,12 @@ function checks(){
     const n = `#${i+1} ${it.desc||it.subcategory}`, proofs = (it.fids||[]).map(typeOf);
     if (!it.amount) out.push(['bad', n, '缺金額']);
     if (it.category==='交通費') {
-      const rc = proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
+      const taxi = /タクシー/.test(it.subcategory||'');
+      // 計程車：發票／收據就是唯一的單據，有附檔就算有收據；佐證缺的是路線地圖（Uber 收據本身有地圖）
+      const rc = taxi ? proofs.some(p => p && p !== 'route_search') : proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
       if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, '建議附 IC 卡扣款紀錄']); }
-      else if (!rc) out.push(['bad', n, '需要領收書']);
+      else if (!rc) out.push(['bad', n, '需要領收書（發票）']);
+      if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖：在明細按「🗺 開 Google 地圖」截圖路線上傳（碳盤查用）']);
       if (RAIL.includes(it.subcategory) && !it.km) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
     if (it.currency && it.currency!=='JPY' && !it.rate) out.push(['warn', n, '匯率自動抓取中…（抓不到請到明細手動填）']);
@@ -312,7 +315,7 @@ function checks(){
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
   for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
     const x = t.items[i], y = t.items[j];
-    if (x.date === y.date && x.category === y.category && !/タクシー|taxi/i.test(x.subcategory+y.subcategory) && nameNear(x.vendor||x.desc, y.vendor||y.desc) && (x.vendor||x.desc) && (y.vendor||y.desc))
+    if (x.date === y.date && x.category === y.category && x.subcategory === y.subcategory && !/タクシー|taxi/i.test(x.subcategory+y.subcategory) && nameNear(x.vendor||x.desc, y.vendor||y.desc) && (x.vendor||x.desc) && (y.vendor||y.desc))
       out.push(['warn', `#${i+1} 和 #${j+1} 可能重複`, `${x.desc||''}／${y.desc||''}（${yen(jpy(x))}・${yen(jpy(y))}）。是同一筆就到明細刪掉一筆`]);
   }
   const km = t.items.reduce((s,it)=>s+(+it.km||0),0);
@@ -694,7 +697,10 @@ function itemSheet(i, isNew){
     <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
     ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div>${field('實際日圓金額（刷卡單上的 JPY，有就填，會優先用）', inp('jy', x.jpyFixed||'', 'number', 'inputmode="numeric"'))}<p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
-    const yh = () => { const u = yahooUrl({from:$('#fr').value, to:$('#to').value, date:$('#d1').value}); $('#yh').innerHTML = u && RAIL.includes($('#s').value) ? `<a class="btn w" href="${u}" target="_blank">🗺 開 Yahoo 路線（存成 PDF 再上傳）</a>` : ''; };
+    const yh = () => { const fr = $('#fr').value.trim(), to = $('#to').value.trim(), u = yahooUrl({from:fr, to, date:$('#d1').value});
+      if (u && RAIL.includes($('#s').value)) $('#yh').innerHTML = `<a class="btn w" href="${u}" target="_blank">🗺 開 Yahoo 路線（存成 PDF 再上傳）</a>`;
+      else if (/タクシー/.test($('#s').value)) $('#yh').innerHTML = `<a class="btn w" href="https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(fr)}&destination=${encodeURIComponent(to)}&travelmode=driving" target="_blank">🗺 開 Google 地圖（截圖路線再上傳）</a>${fr&&to?'':'<p class="mut">先填起點、終點</p>'}`;
+      else $('#yh').innerHTML = ''; };
     $('#c').onchange = () => { $('#s').innerHTML = SUBCATS[$('#c').value].map(o=>`<option>${esc(o)}</option>`).join(''); $('#tr').classList.toggle('hide', $('#c').value!=='交通費'); yh(); };
     ['#fr','#to','#d1','#s'].forEach(s => $(s).addEventListener('change', yh)); yh();
     $$('[data-ef]').forEach(el => el.onclick = () => { const f = TRIP.files.find(y => y.fid === el.dataset.ef); if (f) window.open(f.url, '_blank'); });

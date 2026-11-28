@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28q';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28r';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -244,7 +244,7 @@ ${allSub}
 - 國際線機票 → 飛行機(国際便)。國外當地交通用 (海外) 細目。
 - 104 系統出差申請單 → doc_type=trip_form；BPM 海外機票飯店需求單 → hotel_flight_request。
 - Uber 叫車（國內外都一樣）→ category=交通費、subcategory=タクシー(インボイス非対応2026/09以前)（財務說明 Uber 平台叫車用 7.84%），vendor 填 Uber，distance_km 填收據上的公里數。
-- PASMO/Suica 等 IC 卡扣款畫面 → ic_record；Yahoo!路線情報 → route_search（填 from/to/distance_km/amount）。
+- PASMO/Suica 等 IC 卡扣款畫面 → ic_record；Yahoo!路線情報、Google 地圖等路線／地圖截圖 → route_search（填 from/to/distance_km/amount）。
 - 讀不到的欄位填 null，不要猜。`;
   const body = {
     contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
