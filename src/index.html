@@ -99,7 +99,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28f';
+const APP_VER = '2026-11-28g';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -504,10 +504,11 @@ function rOut(c){
 async function checkUpdate(manual){
   try {
     const v = await fetch(PAGES + 'version.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.json());
+    try { const r = await call('ping'); CFG = r; const vs = document.querySelector('.ver span'); if (vs) vs.innerHTML = `App ${APP_VER}<br>伺服器 ${esc(CFG.ver||'?')}`; } catch(e){}
     const webNew = v.web && v.web > APP_VER, gasOld = v.gas && CFG.ver && v.gas > CFG.ver;
     const b = $('#upd');
     if (webNew) { b.innerHTML = `<span>有新版 ${esc(v.web)}${v.note?'：'+esc(v.note):''}</span><button class="btn" style="min-height:34px;padding:4px 12px" id="doup">更新</button>`; b.classList.remove('hide'); $('#doup').onclick = applyUpdate; }
-    else if (gasOld) { b.innerHTML = `<span>伺服器還是舊版（最慢 5 分鐘自動更新到 ${esc(v.gas)}）</span>`; b.classList.remove('hide'); }
+    else if (gasOld) { b.innerHTML = `<span>伺服器還是舊版（最慢 5 分鐘自動更新到 ${esc(v.gas)}）</span>`; b.classList.remove('hide'); if (manual) toast(`App 已是最新 ${APP_VER}；伺服器 ${CFG.ver}，等待自動更新`, 4000); }
     else { b.classList.add('hide'); if (manual) toast(`已是最新版 ${APP_VER}`); }
     if (manual && webNew) applyUpdate();
   } catch(e){ if (manual) toast('檢查更新失敗：' + e.message); }
