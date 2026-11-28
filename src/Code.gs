@@ -204,13 +204,30 @@ ${allSub}
     contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0 }
   };
-  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent',
+  const send = m => UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent',
     { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+  const cache = CacheService.getScriptCache();
+  let model = cache.get('gemini_model') || GEMINI_MODEL;
+  let res = send(model);
+  if (res.getResponseCode() === 404) {        // Google 會下架舊型號 → 自動找最新的 flash
+    model = pickModel_(key); if (model) { cache.put('gemini_model', model, 21600); res = send(model); }
+  }
   if (res.getResponseCode() !== 200) throw new Error('Gemini ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
   const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
   const j = JSON.parse(txt);
   if (j.category && SUBCATS[j.category] && SUBCATS[j.category].indexOf(j.subcategory) < 0) j.subcategory = SUBCATS[j.category][0];
   return j;
+}
+
+function pickModel_(key) {
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return null;
+  const names = (JSON.parse(r.getContentText()).models || [])
+    .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
+    .map(m => m.name.replace('models/', ''))
+    .filter(n => /^gemini-[\d.]+-flash(-latest)?$/.test(n) || n === 'gemini-flash-latest');
+  names.sort((a, b) => (parseFloat(b.split('-')[1]) || 99) - (parseFloat(a.split('-')[1]) || 99));
+  return names[0] || null;
 }
 
 /* ---------- 匯率（參考用，ECB 資料） ---------- */
