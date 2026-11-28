@@ -35,17 +35,18 @@
 改 Code.gs / index 後：部署 → 管理部署作業 → 編輯 → 版本選「新版本」，網址不變。
 （建好 GitHub repo 後可再加自動部署。）
 
-## GitHub 自動部署（設定一次）
-之後改程式只要推到 `main`，GitHub Actions 會自動更新 GAS，網址不變。
-1. 電腦裝 Node.js → 命令提示字元執行 `npm i -g @google/clasp@2.4.2` → `clasp login`（用放資料的那個 Google 帳號）
-2. 開 `C:\Users\<你>\.clasprc.json`，全部複製
-3. GitHub repo → Settings → Secrets and variables → Actions
-   - Secrets：新增 `CLASPRC_JSON` = 剛複製的內容（加密保存，不會出現在程式碼）
-   - Variables：`GAS_SCRIPT_ID` = GAS 專案設定裡的「指令碼 ID」；`GAS_DEPLOYMENT_ID` = 部署作業 ID（AKfy… 開頭）
-4. https://script.google.com/home/usersettings 打開「Google Apps Script API」
-程式碼在 `src/`；公司範本與收據不放 repo（.gitignore 已排除 xlsx/pdf）。
+## 自動更新（載入器，和 LINE 小秘書同一種做法）
+GAS 只放 `gas/Loader.gs`（一次性貼上）。它每 5 分鐘從 GitHub 讀最新的 `src/Code.gs` 來跑，
+所以 Claude 改 GitHub 之後**不用再貼程式、也不用部署新版本**。
+1. GAS 編輯器：把 Code.gs 的內容全部換成 `gas/Loader.gs` → 存檔（index 檔可以刪掉）
+2. 執行一次 `refreshCode`（第一次會要求授權，按允許）
+3. 部署 → 管理部署作業 → 鉛筆 → 版本選「新版本」→ 部署（只有這一次，網址不變）
+- 想馬上套用新版：執行 `refreshCode`
+- 新版有問題要退回：指令碼屬性加 `CODE_REF`＝舊版 commit 代號，執行 `refreshCode`；刪掉就回到最新版
+- GitHub 連不到時，會用 Drive 裡「経費精算_程式備份(勿刪).js」的上一版
+- 因為 GitHub 上的程式會直接在你的 Google 帳號執行，GitHub 帳號一定要開兩步驟驗證（已開）
 
 ## 版本與更新
 - 畫面最下面顯示 App 版本與伺服器（GAS）版本，「🔄 檢查更新」會讀 `docs/version.json`，有新版就清快取重新載入。
 - 改版時：`src/index.html` 的 `APP_VER`、`src/Code.gs` 的 `SERVER_VER`、`docs/version.json` 三處一起改（格式 YYYY-MM-DD＋字母）。
-- 如果 GAS 版本比 version.json 舊，App 上方會提醒「伺服器端需要更新」。
+- 伺服器版本最慢 5 分鐘自動跟上；App 上方若提醒「伺服器端需要更新」，在 GAS 執行 `refreshCode` 即可。
