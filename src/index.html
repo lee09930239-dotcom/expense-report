@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28x';
+const APP_VER = '2026-11-28y';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -543,7 +543,7 @@ function applyAI(file){
   if (['receipt','flight_ticket','hotel','ic_record','route_search'].includes(a.doc_type) && a.amount) {
     items.push({ category:a.category||'交通費', subcategory:a.subcategory||'', date:a.date||TRIP.start, dateEnd:a.date_end||a.date,
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
-      amount:a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid] });
+      amount:a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
     setActualYen(items[items.length-1], a.amount_jpy);
     if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||''});
   }
@@ -649,7 +649,30 @@ function syncKosai(){
 const UBER_SUB = 'タクシー(インボイス非対応2026/09以前)';
 const isUber = x => /uber/i.test([x.vendor, x.desc, ...(x.fids||[]).map(fid => { const f = TRIP.files.find(y => y.fid === fid); return f && f.ai ? (f.ai.vendor||'') + (f.ai.description||'') : ''; })].join(' '));
 function fixUber(){ let n = 0; TRIP.items.forEach(it => { if (!it.uberDone && isUber(it)) { it.category = '交通費'; it.subcategory = UBER_SUB; it.uber = true; it.uberDone = true; n++; } }); return n; }
+// 完全重複的單據自動刪除：同一個檔案（指紋相同），或 AI 讀到的所有資訊都一樣（含時間或店名）
+function dupFileKey(f){
+  if (!f.ai || f.aiError) return null;
+  const a = f.ai, v = x => String(x == null ? '' : x).replace(/\s/g, '');
+  if (!a.date || !a.amount || !(a.time || a.vendor || a.t_number)) return null;   // 資訊太少不判斷
+  return [a.doc_type, a.date, a.time, a.amount, a.currency, a.vendor, a.from, a.to, a.t_number, a.distance_km, a.amount_jpy].map(v).join('|');
+}
+async function dropDupFiles(){
+  const seenMd5 = {}, seenKey = {}, drop = [];
+  for (const f of TRIP.files) {
+    const k = dupFileKey(f);
+    if ((f.md5 && seenMd5[f.md5]) || (k && seenKey[k])) { drop.push(f.fid); continue; }
+    if (f.md5) seenMd5[f.md5] = 1; if (k) seenKey[k] = 1;
+  }
+  if (!drop.length) return 0;
+  TRIP.files = TRIP.files.filter(f => !drop.includes(f.fid));
+  TRIP.items.forEach(it => it.fids = (it.fids||[]).filter(x => !drop.includes(x)));
+  // 只剩被刪檔案的明細（附檔全沒了、而且有別筆一樣的）也一起拿掉
+  TRIP.items = TRIP.items.filter(it => (it.fids||[]).length || !it._fromAI);
+  try { await saveNow(); const r = await call('deleteFiles', {id:TRIP.id, fids:drop}); TRIP.files = r.trip.files; } catch(e){}
+  return drop.length;
+}
 async function tidyTrip(){
+  { const d = await dropDupFiles(); if (d) { mergeDupItems(); await saveNow().catch(()=>{}); render(); toast(`已自動刪除 ${d} 張完全重複的單據`, 4000); } }
   if (fixUber()) await saveNow().catch(()=>{});
   const pending = TRIP.files.some(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   const n = pending ? 0 : mergeDupItems();   // 還沒補到時間就先不合併，免得把同價的兩趟計程車併在一起
