@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z4';
+const APP_VER = '2026-11-28z5';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -705,7 +705,7 @@ async function dropDupFiles(){
 let ROUTES = null;
 const rKey = (f, t) => { const n = x => String(x||'').replace(/駅|\s|　/g,'').replace(/\(.*?\)|（.*?）/g,''); return n(f) + '→' + n(t); };
 async function routesSheet(){
-  openSheet('<h2>🗺 常用路線</h2><p class="mut">讀取中…</p>');
+  openSheet('<h2>🗺 常用路線</h2><p class="mut">讀取中…（第一次會把各案件裡的路線檔補存進來，要等一下）</p>');
   try { ROUTES = (await call('routes')).routes || []; } catch(e){ openSheet(`<h2>🗺 常用路線</h2><p class="mut">${esc(e.message)}</p>`); return; }
   const draw = () => openSheet(`<h2>🗺 常用路線</h2>
     <p class="mut">上傳過的 Yahoo 路線／地圖會自動存在這裡（Google Drive「経費精算/常用路線」）。之後明細有同樣起訖點，會自動帶入，不用再上傳。</p>
@@ -724,7 +724,8 @@ async function syncRoutes(){
     if (!ROUTES) ROUTES = (await call('routes')).routes || [];
     let saved = 0, used = 0;
     for (const f of TRIP.files) {
-      const a = f.ai || {};
+      const a = Object.assign({}, f.ai || {});
+      if (a.doc_type === 'route_search' && (!a.from || !a.to)) { const it = TRIP.items.find(x => (x.fids||[]).includes(f.fid) && x.from && x.to); if (it) { a.from = it.from; a.to = it.to; } }
       if (a.doc_type === 'route_search' && a.from && a.to && !f.fromLibrary && !ROUTES.some(r => r.key === rKey(a.from, a.to))) {
         const r = await call('saveRoute', {id:TRIP.id, fid:f.fid}); ROUTES = r.routes; if (r.saved) saved++;
       }
@@ -739,7 +740,7 @@ async function syncRoutes(){
     }
     if (used) await saveNow().catch(()=>{});
     if (saved || used) { render(); toast([saved?`已存 ${saved} 條常用路線`:'', used?`自動帶入 ${used} 條路線`:''].filter(Boolean).join('、'), 4000); }
-  } catch(e){ /* 伺服器還沒更新時略過 */ }
+  } catch(e){ toast('常用路線：' + e.message, 4000); }
 }
 async function tidyTrip(){
   syncRoutes();

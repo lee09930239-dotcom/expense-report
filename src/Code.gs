@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28v';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28w';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -65,7 +65,7 @@ function api(action, payload, code) {
       case 'exportMeisaiPdf': return exportMeisaiPdf_(payload.id);
       case 'exportKosaiPdf': return exportKosaiPdf_(payload.id);
       case 'getFile':    return getFile_(payload);
-      case 'routes':     return { ok: true, routes: loadRoutes_() };
+      case 'routes':     return { ok: true, routes: scanRoutes_() };
       case 'saveRoute':  return saveRouteFromTrip_(payload);
       case 'useRoute':   return useRoute_(payload);
       case 'delRoute':   return delRoute_(payload);
@@ -133,11 +133,37 @@ function saveRoute_(fileId, ai) {
   list.push(rec); writeRoutes_(list);
   return rec;
 }
+// 路線檔的起訖點：AI 讀到的優先，讀不到就用它所在那筆明細的起訖點
+function routeAi_(trip, f) {
+  const a = Object.assign({}, f.ai || {});
+  if (a.doc_type !== 'route_search') return a;
+  const it = (trip.items || []).find(x => (x.fids || []).indexOf(f.fid) >= 0 && x.from && x.to);
+  if ((!a.from || !a.to) && it) { a.from = it.from; a.to = it.to; }
+  if (!a.distance_km && it && it.km) a.distance_km = it.km;
+  if (!a.subcategory && it) a.subcategory = it.subcategory;
+  return a;
+}
+// 打開常用路線時，把所有案件裡還沒存的路線檔補存進來
+function scanRoutes_() {
+  const it = root_().getFolders();
+  while (it.hasNext()) {
+    const fo = it.next();
+    if (fo.getName().indexOf('trip_') !== 0) continue;
+    const tf = fo.getFilesByName('trip.json'); if (!tf.hasNext()) continue;
+    let trip; try { trip = JSON.parse(tf.next().getBlob().getDataAsString('UTF-8')); } catch (e) { continue; }
+    (trip.files || []).forEach(f => {
+      if (f.fromLibrary || !f.ai || f.ai.doc_type !== 'route_search') return;
+      try { const r = saveRoute_(f.fid, routeAi_(trip, f)); if (r && f.thumb) setRouteThumb_(r.key, f.thumb); } catch (e) {}
+    });
+  }
+  return loadRoutes_();
+}
+function setRouteThumb_(key, thumb) { const l = loadRoutes_(), x = l.find(y => y.key === key); if (x) { x.thumb = thumb; writeRoutes_(l); } }
 function saveRouteFromTrip_(p) {
   const trip = loadTrip_(p.id), f = (trip.files || []).find(x => x.fid === p.fid);
   if (!f) throw new Error('檔案不屬於這個案件');
-  const r = saveRoute_(f.fid, f.ai);
-  if (r && f.thumb) { const l = loadRoutes_(); const x = l.find(y => y.key === r.key); if (x) { x.thumb = f.thumb; writeRoutes_(l); } }
+  const r = saveRoute_(f.fid, routeAi_(trip, f));
+  if (r && f.thumb) setRouteThumb_(r.key, f.thumb);
   return { ok: true, saved: !!r, routes: loadRoutes_() };
 }
 // 從常用路線複製一份到這個案件，當作明細的佐證
