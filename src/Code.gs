@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28f';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-28g';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -248,20 +248,32 @@ ${allSub}
     model = hint || pickModel_(key);
     if (model) { res = send(model); if (res.getResponseCode() === 200) cache.put('gemini_model', model, 21600); }
   }
-  if (res.getResponseCode() !== 200) throw new Error('Gemini ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  // 503（太忙）/429（太頻繁）/500：等一下重試，還不行就換備用型號
+  for (let i = 0; i < 3 && [429, 500, 503].indexOf(res.getResponseCode()) >= 0; i++) {
+    Utilities.sleep([2000, 5000, 9000][i]);
+    res = send(model);
+  }
+  if ([429, 500, 503].indexOf(res.getResponseCode()) >= 0) {
+    const alt = pickModel_(key, model);
+    if (alt) res = send(alt);
+  }
+  if (res.getResponseCode() !== 200) {
+    const busy = [429, 500, 503].indexOf(res.getResponseCode()) >= 0;
+    throw new Error((busy ? 'Gemini 目前太忙，請稍後按「重新讀取」' : 'Gemini ' + res.getResponseCode()) + '：' + res.getContentText().slice(0, 160));
+  }
   const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
   const j = JSON.parse(txt);
   if (j.category && SUBCATS[j.category] && SUBCATS[j.category].indexOf(j.subcategory) < 0) j.subcategory = SUBCATS[j.category][0];
   return j;
 }
 
-function pickModel_(key) {
+function pickModel_(key, exclude) {
   const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) return null;
   const names = (JSON.parse(r.getContentText()).models || [])
     .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
     .map(m => m.name.replace('models/', ''))
-    .filter(n => /^gemini-[\d.]+-flash(-latest)?$/.test(n) || n === 'gemini-flash-latest');
+    .filter(n => n !== exclude && (/^gemini-[\d.]+-flash(-lite)?(-latest)?$/.test(n) || n === 'gemini-flash-latest'));
   names.sort((a, b) => (parseFloat(b.split('-')[1]) || 99) - (parseFloat(a.split('-')[1]) || 99));
   return names[0] || null;
 }
