@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z9b';
+const APP_VER = '2026-11-28z9c';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -651,7 +651,7 @@ function isDup(x, y){
   const taxi = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||''));
   if (!taxi && nameNear(x.vendor || x.desc, y.vendor || y.desc) && (x.vendor || x.desc) && (y.vendor || y.desc)) return true;
   const tx = mins(x.time || itemTime(x)), ty = mins(y.time || itemTime(y));
-  if (tx != null && ty != null) return Math.abs(tx - ty) <= 10;
+  if (tx != null && ty != null) return Math.abs(tx - ty) <= 30;   // 同一張計程車收據，AI 有時讀上車、有時讀下車時間
   if (x.km && y.km && +x.km !== +y.km) return false;
   return nameNear(x.vendor || x.desc, y.vendor || y.desc);
 }
@@ -659,7 +659,7 @@ function mergeDupItems(){
   if (!TRIP) return 0; const seen = {}, keep = []; let n = 0;
   for (const it of TRIP.items) {
     // 沒有任何附檔、又跟別筆同日同金額同幣別的 → 是重複刪檔後留下的空殼，拿掉
-    if (it._fromAI && !(it.fids||[]).length && +it.amount && TRIP.items.some(o => o !== it && (o.fids||[]).length && o.date === it.date && +o.amount === +it.amount && (o.currency||'JPY') === (it.currency||'JPY'))) { n++; continue; }
+    if (!(it.fids||[]).length && +it.amount && TRIP.items.some(o => o !== it && (o.fids||[]).length && o.date === it.date && +o.amount === +it.amount && (o.currency||'JPY') === (it.currency||'JPY'))) { n++; continue; }
     const a = +it.amount && keep.find(o => isDup(o, it));
     if (a) {
       // 留外幣那筆當主體，日圓那筆當「實際扣款額」
@@ -785,7 +785,13 @@ function fixYears(){
   t.files.forEach(f => { if (f.ai && f.ai.date && f.ai.doc_type !== 'route_search') { f.ai.date = fix(f.ai.date); if (f.ai.date_end) f.ai.date_end = fix(f.ai.date_end); } });
   return n;
 }
+function dropEmptyShells(){
+  const n0 = TRIP.items.length;
+  TRIP.items = TRIP.items.filter(it => !( !(it.fids||[]).length && +it.amount && TRIP.items.some(o => o !== it && (o.fids||[]).length && o.date === it.date && +o.amount === +it.amount && (o.currency||'JPY') === (it.currency||'JPY')) ));
+  return n0 - TRIP.items.length;
+}
 async function tidyTrip(){
+  { const e = dropEmptyShells(); if (e) { await saveNow().catch(()=>{}); render(); toast(`已刪除 ${e} 筆沒有附檔的重複明細`, 4000); } }
   if (fixYears()) { await saveNow().catch(()=>{}); render(); }
   if (clearRouteAmounts()) { await saveNow().catch(()=>{}); render(); }
   syncRoutes();
