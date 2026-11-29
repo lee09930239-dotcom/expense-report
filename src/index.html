@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-28z9e';
+const APP_VER = '2026-11-29a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -350,9 +350,24 @@ function checks(){
 const jpy = it => (it.currency && it.currency!=='JPY') ? (+it.jpyFixed || Math.round((+it.amount||0)*(+it.rate||0))) : (+it.amount||0);
 // 單據上有實際日圓金額 → 用實際值，匯率倒算回來（明細表的匯率欄也會一致）
 function setActualYen(it, y){ if (!(+y > 0) || !it.currency || it.currency === 'JPY' || !(+it.amount > 0)) return; it.jpyFixed = Math.round(+y); it.rate = Math.round(+y / +it.amount * 10000) / 10000; it.rateSrc = '單據實際日圓'; }
+// 預估撥款日（公司規定：前月21日～当月5日 簽完 → 翌月5日；6～20日簽完 → 翌月20日）
+function payInfo(){
+  const pad = n => String(n).padStart(2,'0'), f = d => `${d.getMonth()+1}/${d.getDate()}`;
+  const wd = d => '日一二三四五六'[d.getDay()];
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), day = t.getDate();
+  let pay, last;
+  if (day <= 5)       { pay = new Date(y, m+1, 5);  last = new Date(y, m, 5); }
+  else if (day <= 20) { pay = new Date(y, m+1, 20); last = new Date(y, m, 20); }
+  else                { pay = new Date(y, m+2, 5);  last = new Date(y, m+1, 5); }
+  // 截止日遇到週末 → 實際要在前一個上班日簽完
+  const work = new Date(last); while (work.getDay() === 0 || work.getDay() === 6) work.setDate(work.getDate()-1);
+  const nextPay = last.getDate() === 5 ? new Date(last.getFullYear(), last.getMonth()+1, 20) : new Date(last.getFullYear(), last.getMonth()+2, 5);
+  return { html: `<div class="card" style="border-left:5px solid var(--acc)"><b>💴 預估撥款日：${f(pay)}（${wd(pay)}）</b>
+    <div class="mut" style="margin-top:4px">要趕上這次，社長要在 <b style="color:var(--ink)">${f(work)}（${wd(work)}）</b>前簽完${work.getTime()!==last.getTime()?`（截止日 ${f(last)} 是週末）`:''}。簽核要幾天，建議提早 2～3 個上班日送出。<br>晚於 ${f(last)} 才簽完 → 改成 ${f(nextPay)} 撥款。<br>正本當月 25 日前交財會，再到 BPM 勾選已提交。</div></div>` };
+}
 function rCheck(c){
   const t = TRIP, bad = c.list.filter(x=>x[0]==='bad');
-  $('#app').innerHTML = `<div class="grid">
+  $('#app').innerHTML = `${payInfo().html}<div class="grid">
    <div class="card"><div class="sum"><div class="ring" style="--p:${c.pct}"><span>${c.pct}%</span></div>
      <div><div class="big">${yen(c.total)}</div><div class="mut">${t.items.length} 筆明細・總里程 ${c.km.toFixed(1)} km</div>
      <div style="margin-top:4px"><span class="pill">${t.kind==='overseas'?'✈️ 國外':'🚄 國內'}</span><span class="pill">${md(t.start)}～${md(t.end)}</span>${t.hasKosai?'<span class="pill">🍽 有交際</span>':''}</div></div></div></div>
@@ -899,7 +914,7 @@ function kosaiSheet(i){
 /* ----- 輸出 ----- */
 function rOut(c){
   const bad = c.list.filter(x=>x[0]==='bad').length;
-  $('#app').innerHTML = `${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
+  $('#app').innerHTML = `${payInfo().html}${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
    <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費内訳書＋交際收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p id="pdfmsg" class="mut" style="margin:8px 0 0"></p></div>
    <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">已用 App 裡的資料自動填好（不用再填），提交用 PDF 也已經包含。只有要另外交 Excel 檔時才需要下載。</p><button class="btn w" data-x="exportMeisai">下載已填好的 Excel</button></div>
    ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">已自動填好，提交用 PDF 也已經包含。要另交 Excel 檔時才下載。</p><button class="btn w" data-x="exportKosai">下載已填好的 Excel</button></div>`:''}</div>
