@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29l';
+const APP_VER = '2026-11-29m';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -200,7 +200,7 @@ async function viewList(){
   selEnd();
   $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div class="tools"><button class="btn" id="selT" style="min-height:36px;padding:6px 12px">☑ 選取</button></div><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>
    <button class="btn w" id="routes" style="margin:14px 0 0">🗺 常用路線（共用的 Yahoo 路線／地圖）</button>
-   <div class="ver"><span>App ${APP_VER}<br>伺服器 ${esc(CFG.ver||"?")}</span><button class="btn" id="chkup" style="min-height:36px;padding:6px 12px;white-space:nowrap;flex:0 0 auto">🔄 檢查更新</button></div>`;
+   <div class="ver"><span>App ${APP_VER}<br>伺服器 ${esc(CFG.ver||"?")}${CFG.aiKeys!=null?`<br>今天 AI 讀了 ${CFG.aiUsed} 次・金鑰 ${CFG.aiKeys} 把`:''}</span><button class="btn" id="chkup" style="min-height:36px;padding:6px 12px;white-space:nowrap;flex:0 0 auto">🔄 檢查更新</button></div>`;
   $('#new').onclick = newTripSheet;
   $('#chkup').onclick = () => checkUpdate(true);
   $('#routes').onclick = routesSheet;
@@ -749,7 +749,7 @@ async function backfillFiles(){
   const kfids = new Set(TRIP.items.filter(x => x.category === '交際費').flatMap(x => x.fids||[]));
   const kosaiF = f => (f.ai.category === '交際費' || kfids.has(f.fid)) && !f.ai.invRead && !f.ai.t_number && !f.ai.invoice_no;
   const today = new Date().toISOString().slice(0,10);
-  const need = TRIP.files.filter(f => f.ai && !f.aiError && f.ai.tryAt !== today && ((taxiF(f) && !f.ai.noRead) || kosaiF(f) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const need = [] && TRIP.files.filter(f => f.ai && !f.aiError && f.ai.tryAt !== today && ((taxiF(f) && !f.ai.noRead) || kosaiF(f) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
   BACKFILL = true; let done = 0;
   toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
@@ -893,7 +893,7 @@ async function tidyTrip(){
   syncRoutes();
   { const d = await dropDupFiles(); if (d) { mergeDupItems(); await saveNow().catch(()=>{}); render(); toast(`已自動刪除 ${d} 張完全重複的單據`, 4000); } }
   if (fixUber()) await saveNow().catch(()=>{});
-  const pending = TRIP.files.some(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const pending = false && TRIP.files.some(f => f.ai && !f.aiError && (!('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   const n = pending ? 0 : mergeDupItems();   // 還沒補到時間就先不合併，免得把同價的兩趟計程車併在一起
   const ks = syncKosai();
   if (n || ks) { await saveNow().catch(()=>{}); render(); if (n) toast(`已合併 ${n} 筆重複的明細`, 4000); }

@@ -2,14 +2,14 @@
  * 経費精算 (Expense Report) — GAS backend
  * 指令碼屬性 (Script Properties):
  *   ACCESS_CODE     使用者登入碼（自己設定）
- *   GEMINI_API_KEY  Gemini 金鑰（讀收據用）
+ *   GEMINI_API_KEY  Gemini 金鑰（讀收據用）；可再加 GEMINI_API_KEY2、GEMINI_API_KEY3…（要用不同 Google 帳號／不同專案建立，額度才會分開）
  *   SUBMIT_TO       （選填）正本交給誰，例：広島○○／熊本○○，顯示在付款日提示
  *   ROOT_FOLDER_ID  setup() 自動寫入
  *   TPL_MEISAI_ID / TPL_KOSAI_ID  setup() 自動寫入（範本轉成的 Google 試算表）
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-29e';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-29f';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -50,7 +50,7 @@ function api(action, payload, code) {
   payload = payload || {};
   try {
     switch (action) {
-      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '', project: props.getProperty('PREF_PROJECT') || 'E04026B001' };   // 預設：2026年度部門預算-営業部費用
+      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '', project: props.getProperty('PREF_PROJECT') || 'E04026B001', aiUsed: usedToday_(), aiKeys: geminiKeys_().length, aiOut: quotaOut_().length };   // 預設：2026年度部門預算-営業部費用
       case 'setPref':    if (payload.project != null) props.setProperty('PREF_PROJECT', String(payload.project).slice(0, 40)); return { ok: true };
       case 'listTrips':  return { ok: true, trips: listTrips_() };
       case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
@@ -299,8 +299,8 @@ function deleteTrips_(p) {
 }
 
 function readDoc_(b64, mime, kind) {
-  const key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
-  if (!key) throw new Error('未設定 GEMINI_API_KEY');
+  const keys = geminiKeys_();
+  if (!keys.length) throw new Error('未設定 GEMINI_API_KEY');
   const allSub = Object.keys(SUBCATS).map(c => c + ': ' + SUBCATS[c].join(' / ')).join('\n');
   const prompt =
 `你是日本公司的經費報銷助手。讀取這份文件（${kind === 'overseas' ? '國外' : '國內'}出差），只回傳 JSON：
@@ -342,39 +342,42 @@ ${allSub}
     contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0, thinkingConfig: { thinkingLevel: 'low' } }
   };
-  const send = m => UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent',
+  const send = (key, m) => UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent',
     { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
-  // 型號輪流用：免費額度是「每個型號各自」算的。某個型號今天用完就記下來，改用下一個，不再重試浪費額度
+  // 金鑰 × 型號輪流用：免費額度是「每個 Google 專案、每個型號」各自算。某組今天用完就記下來，換下一組，不重試浪費
   const cache = CacheService.getScriptCache();
-  const out = quotaOut_();
-  const pool = [cache.get('gemini_model') || GEMINI_MODEL].concat(listModels_(key)).filter((m, i, arr) => m && arr.indexOf(m) === i && out.indexOf(m) < 0);
-  if (!pool.length) throw new Error('Gemini 今天所有型號的免費額度都用完了（台灣時間下午 4 點重置），之後再按「重新讀取」');
-  let res = null, model = null, lastErr = '';
-  const until = Date.now() + 50000;   // 最多等 50 秒，超過就先放棄，之後背景再讀
-  for (let k = 0; k < pool.length && k < 8 && Date.now() < until; k++) {
-    model = pool[k];
-    res = send(model);
-    if (res.getResponseCode() === 400 && /thinking/i.test(res.getContentText())) { delete body.generationConfig.thinkingConfig; res = send(model); }
-    const c = res.getResponseCode(), t = res.getContentText();
-    if (c === 200) { cache.put('gemini_model', model, 21600); break; }
-    lastErr = c + '：' + t.slice(0, 160);
-    if (c === 404) continue;                                                  // 下架的型號 → 換下一個
-    if (c === 429 && /PerDay|per day/i.test(t)) { markQuotaOut_(model); continue; }   // 今天用完 → 記下來，換下一個
-    if (c === 429 || c === 503 || c === 500) {                                // 一分鐘太多／太忙 → 照指示等一次，再不行換下一個
-      const d = +((t.match(/"retryDelay":\s*"(\d+)/) || [])[1] || 0);
-      const wait = Math.min(40, Math.max(d, 5)) * 1000; if (Date.now() + wait > until) { lastErr = c + '：太忙／一分鐘內太多張'; continue; }
-      Utilities.sleep(wait);
-      res = send(model); if (res.getResponseCode() === 200) { cache.put('gemini_model', model, 21600); break; }
-      if (res.getResponseCode() === 429 && /PerDay|per day/i.test(res.getContentText())) markQuotaOut_(model);
-      continue;
+  const out = quotaOut_(), until = Date.now() + 50000;
+  let res = null, lastErr = '', tried = 0;
+  outer:
+  for (const key of keys) {
+    const kid = key.slice(-6);
+    const pool = [cache.get('gemini_model') || GEMINI_MODEL].concat(listModels_(key)).filter((m, i, arr) => m && arr.indexOf(m) === i && out.indexOf(kid + ':' + m) < 0).slice(0, 6);
+    for (const model of pool) {
+      if (Date.now() > until) break outer;
+      tried++; countUse_();
+      res = send(key, model);
+      if (res.getResponseCode() === 400 && /thinking/i.test(res.getContentText())) { delete body.generationConfig.thinkingConfig; res = send(key, model); }
+      const c = res.getResponseCode(), t = res.getContentText();
+      if (c === 200) { cache.put('gemini_model', model, 21600); break outer; }
+      lastErr = c + '：' + t.slice(0, 160);
+      if (c === 404) continue;                                                           // 下架的型號
+      if (c === 429 && /PerDay|per day/i.test(t)) { markQuotaOut_(kid + ':' + model); continue; }   // 這組今天用完 → 換下一組
+      if (c === 429 || c === 503 || c === 500) {                                         // 一分鐘太多／太忙 → 等一下再試同一組一次
+        const d = +((t.match(/"retryDelay":\s*"(\d+)/) || [])[1] || 0), wait = Math.min(30, Math.max(d, 5)) * 1000;
+        if (Date.now() + wait > until) continue;
+        Utilities.sleep(wait); countUse_();
+        res = send(key, model); if (res.getResponseCode() === 200) { cache.put('gemini_model', model, 21600); break outer; }
+        if (res.getResponseCode() === 429 && /PerDay|per day/i.test(res.getContentText())) markQuotaOut_(kid + ':' + model);
+        continue;
+      }
+      if (c === 400 || c === 403) continue outer;                                        // 這把金鑰有問題 → 換下一把
     }
-    break;                                                                    // 其他錯誤（金鑰錯等）→ 不用換型號
   }
   if (!res || res.getResponseCode() !== 200) {
     const c = res ? res.getResponseCode() : 0;
-    if (c === 429 && quotaOut_().length) throw new Error('Gemini 免費額度暫時用完（已換過 ' + quotaOut_().length + ' 個型號），稍後再按「重新讀取」');
-    if (c === 429) throw new Error('Gemini 一分鐘內讀太多張了，稍等 1 分鐘再按「重新讀取」');
-    throw new Error(([500, 503].indexOf(c) >= 0 ? 'Gemini 目前太忙，請稍後按「重新讀取」' : 'Gemini ' + lastErr));
+    if (!tried) throw new Error('Gemini 今天所有金鑰×型號的免費額度都用完了（台灣時間下午 4 點重置）。可以再加一把「不同 Google 帳號」建立的金鑰（GEMINI_API_KEY2）');
+    if (c === 429) throw new Error('Gemini 免費額度暫時不夠（' + keys.length + ' 把金鑰都試過），稍後會自動再讀');
+    throw new Error(([500, 503].indexOf(c) >= 0 ? 'Gemini 目前太忙，稍後會自動再讀' : 'Gemini ' + lastErr));
   }
   const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
   const j = JSON.parse(txt);
@@ -399,12 +402,20 @@ function listModels_(key) {
   return names;
 }
 // 今天（太平洋時間，= 台灣下午 4 點換日）額度用完的型號
+function geminiKeys_() {
+  const pr = PropertiesService.getScriptProperties().getProperties(), out = [];
+  Object.keys(pr).filter(k => /^GEMINI_API_KEY\d*$/.test(k)).sort().forEach(k => String(pr[k]).split(/[,\s]+/).forEach(v => { v = v.trim(); if (v && out.indexOf(v) < 0) out.push(v); }));
+  return out;
+}
+// 今天呼叫 Gemini 幾次（給 App 顯示，看得出額度花在哪）
+function countUse_() { const pr = PropertiesService.getScriptProperties(), k = 'GEMINI_USED_' + quotaDay_(); pr.setProperty(k, String((+pr.getProperty(k) || 0) + 1)); }
+function usedToday_() { return +PropertiesService.getScriptProperties().getProperty('GEMINI_USED_' + quotaDay_()) || 0; }
 function quotaDay_() { return Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyyMMdd'); }
 function quotaOut_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('QUOTA_OUT_' + quotaDay_()) || '[]'); } catch (e) { return []; } }
 function markQuotaOut_(m) {
   const pr = PropertiesService.getScriptProperties(), k = 'QUOTA_OUT_' + quotaDay_(), l = quotaOut_();
   if (l.indexOf(m) < 0) l.push(m);
-  Object.keys(pr.getProperties()).forEach(x => { if (/^QUOTA_OUT_/.test(x) && x !== k) pr.deleteProperty(x); });
+  Object.keys(pr.getProperties()).forEach(x => { if (/^(QUOTA_OUT_|GEMINI_USED_)/.test(x) && x.slice(-8) !== quotaDay_()) pr.deleteProperty(x); });
   pr.setProperty(k, JSON.stringify(l));
 }
 function pickModel_(key, exclude) { return listModels_(key).filter(n => n !== exclude)[0] || null; }
