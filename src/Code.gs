@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-29a';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-29b';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -50,7 +50,7 @@ function api(action, payload, code) {
   payload = payload || {};
   try {
     switch (action) {
-      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '', project: props.getProperty('PREF_PROJECT') || '' };
+      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '', project: props.getProperty('PREF_PROJECT') || 'E04026B001' };   // 預設：2026年度部門預算-営業部費用
       case 'setPref':    if (payload.project != null) props.setProperty('PREF_PROJECT', String(payload.project).slice(0, 40)); return { ok: true };
       case 'listTrips':  return { ok: true, trips: listTrips_() };
       case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
