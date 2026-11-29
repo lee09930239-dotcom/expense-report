@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-28x';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-29a';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -50,7 +50,8 @@ function api(action, payload, code) {
   payload = payload || {};
   try {
     switch (action) {
-      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '' };
+      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '', project: props.getProperty('PREF_PROJECT') || '' };
+      case 'setPref':    if (payload.project != null) props.setProperty('PREF_PROJECT', String(payload.project).slice(0, 40)); return { ok: true };
       case 'listTrips':  return { ok: true, trips: listTrips_() };
       case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
       case 'saveTrip':   return { ok: true, trip: saveTrip_(payload.trip) };
@@ -307,7 +308,8 @@ function readDoc_(b64, mime, kind) {
  "amount": 數字(含稅總額, 原幣),
  "amount_jpy": 數字或 null（單據上另外印有日圓金額時一定要填：例如海外刷卡單印「外幣金額 JPY: 78,922.00」「Transaction Currency: JPY」、DCC、信用卡明細的日圓請款額。照片裡有好幾張單據時，也要看每一張；沒有就 null）,
  "currency": "JPY 或其他 ISO 代碼",
- "t_number": "T 開頭 13 碼登録番号，沒有就空字串",
+ "t_number": "日本的適格請求書登録番号（T 開頭＋13 碼數字），沒有就空字串",
+ "invoice_no": "台灣統一發票／電子發票號碼（2 個英文字母＋8 碼數字，例如 HU-61104976，照原樣含連字號）；其他國家的收據號碼也可；沒有填 null",
  "from": "出發站/地點", "to": "到達站/地點",
  "distance_km": 數字或 null（Yahoo 路線情報等會寫 km）,
  "category": "交通費|宿泊費|交際費|日当|その他",
@@ -369,7 +371,7 @@ ${allSub}
   const txt = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
   const j = JSON.parse(txt);
   if (j.category && SUBCATS[j.category] && SUBCATS[j.category].indexOf(j.subcategory) < 0) j.subcategory = SUBCATS[j.category][0];
-  j.jpyRead = 2; j.noRead = 1;   // 這版有讀日圓實際金額（前端據此判斷要不要重讀舊檔）
+  j.jpyRead = 2; j.noRead = 1; j.invRead = 1;   // 這版有讀日圓實際金額（前端據此判斷要不要重讀舊檔）
   return j;
 }
 

@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29b';
+const APP_VER = '2026-11-29c';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -613,7 +613,7 @@ function applyAI(file){
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
       amount:a.doc_type==='route_search'?'':a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
     setActualYen(items[items.length-1], a.amount_jpy);
-    if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||''});
+    if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||a.invoice_no||'', project:CFG.project||''});
   }
 }
 
@@ -693,14 +693,15 @@ let BACKFILL = false, BF_DONE = false; // jpyRead=2：新版伺服器已看過�
 async function backfillFiles(){
   if (BACKFILL || !TRIP) return; const tid = TRIP.id;
   const taxiF = f => /タクシー|計程車|taxi/i.test((f.ai.subcategory||'') + (f.ai.vendor||''));
-  const need = TRIP.files.filter(f => f.ai && !f.aiError && ((taxiF(f) && !f.ai.noRead) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const kosaiF = f => f.ai.category === '交際費' && !f.ai.invRead && !f.ai.t_number;
+  const need = TRIP.files.filter(f => f.ai && !f.aiError && ((taxiF(f) && !f.ai.noRead) || kosaiF(f) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
   BACKFILL = true; let done = 0;
   toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
   const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
     try { const r = await call('reread', {id:tid, fid:f.fid, kind:TRIP.kind}); if (!TRIP || TRIP.id !== tid) return;
       const n = r.trip.files.find(x => x.fid === f.fid);
-      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {receipt_no:n.ai.receipt_no||null, noRead:n.ai.noRead||0, time:(taxiF(f) && n.ai.time) || f.ai.time || n.ai.time || null, amount_jpy:n.ai.amount_jpy||null, jpyRead:('amount_jpy' in n.ai) ? 2 : 0, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
+      if (n && n.ai) { f.ai = Object.assign({}, f.ai, {invoice_no:n.ai.invoice_no||null, invRead:n.ai.invRead||0, t_number:f.ai.t_number||n.ai.t_number||'', receipt_no:n.ai.receipt_no||null, noRead:n.ai.noRead||0, time:(taxiF(f) && n.ai.time) || f.ai.time || n.ai.time || null, amount_jpy:n.ai.amount_jpy||null, jpyRead:('amount_jpy' in n.ai) ? 2 : 0, box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo, vendor:f.ai.vendor||n.ai.vendor});
         TRIP.items.forEach(it => { if ((it.fids||[]).includes(f.fid)) { it.time ||= f.ai.time||''; it.vendor ||= f.ai.vendor||''; setActualYen(it, f.ai.amount_jpy); } }); }
       else if (r.file && r.file.aiError) bfErr = r.file.aiError;
     } catch(e){ bfErr = e.message; } done++; } };
@@ -713,7 +714,9 @@ async function backfillFiles(){
 function syncKosai(){
   let ch = 0;
   (TRIP.kosai||[]).forEach(k => { const it = TRIP.items.find(x => x.category === '交際費' && x.date === k.date && nameNear(x.vendor||x.desc, k.place));
-    if (it && jpy(it) && Math.round(+k.amount) !== jpy(it)) { k.amount = jpy(it); ch++; } });
+    if (it && jpy(it) && Math.round(+k.amount) !== jpy(it)) { k.amount = jpy(it); ch++; }
+    if (it && !k.tnum) { for (const fid of (it.fids||[])) { const f = TRIP.files.find(y => y.fid === fid), a = (f && f.ai) || {}; const n = a.t_number || a.invoice_no; if (n) { k.tnum = n; ch++; break; } } }
+    if (!k.project && CFG.project) { k.project = CFG.project; ch++; } });
   return ch;
 }
 // Uber：財務說平台叫車用 7.84%（インボイス非対応 2026/09 以前那格），國內外同樣算法
@@ -892,7 +895,7 @@ function itemSheet(i, isNew){
 }
 
 /* ----- 交際 ----- */
-const KCOLS = [['date','交際日期','date'],['place','場所'],['guests','交際相手（公司・姓名）'],['members','本社參加者'],['total','總人數','number'],['amount','交際費（円）','number'],['reason','使用說明（目的）'],['tnum','インボイス番号'],['project','プロジェクト番号']];
+const KCOLS = [['date','交際日期','date'],['place','場所'],['guests','交際相手（公司・姓名）'],['members','本社參加者'],['total','總人數','number'],['amount','交際費（円）','number'],['reason','使用說明（目的）'],['tnum','インボイス番号（日本：T＋13 碼登録番号／台灣：統一發票號碼，例 HU-61104976）'],['project','プロジェクト番号（營業部的專案代號，填一次之後自動帶入）']];
 function rKosai(){
   $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">交際費内訳書會一起放進提交用 PDF（在交際收據前一頁）；BPM 摘要不要寫人名。</p>
    <div class="grid">${TRIP.kosai.map((k,i) => `<div class="card item" data-i="${i}"><div class="ic">🍽</div><div class="m"><b>${esc(k.place||'（未填場所）')}</b>
@@ -905,7 +908,9 @@ function kosaiSheet(i){
   const k = TRIP.kosai[i];
   openSheet(`<h2>交際 #${i+1}</h2>${KCOLS.map(([f,l,t]) => field(l, f==='reason' ? `<textarea class="i" id="k_${f}" rows="3">${esc(k[f])}</textarea>` : inp('k_'+f, k[f], t||'text'))).join('')}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
-    $('#ok').onclick = () => { KCOLS.forEach(([f]) => k[f] = $('#k_'+f).value.trim()); save(); closeSheet(); render(); };
+    $('#ok').onclick = () => { KCOLS.forEach(([f]) => k[f] = $('#k_'+f).value.trim());
+      if (k.project && k.project !== CFG.project) { CFG.project = k.project; call('setPref', {project:k.project}).catch(()=>{}); (TRIP.kosai||[]).forEach(o => { if (!o.project) o.project = k.project; }); }
+      save(); closeSheet(); render(); };
     $('#del').onclick = () => { TRIP.kosai.splice(i,1); save(); closeSheet(); render(); };
   });
 }
