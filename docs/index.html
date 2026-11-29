@@ -36,6 +36,12 @@ main{max-width:1100px;margin:0 auto;padding:12px 16px calc(110px + var(--safe-b)
 @media(min-width:700px){.grid{grid-template-columns:1fr 1fr}}
 @media(min-width:1000px){.grid.g3{grid-template-columns:1fr 1fr 1fr}}
 .trip{display:flex;align-items:center;gap:12px;cursor:pointer}
+.trip.st-submitted{border:2px solid #e0a100;background:#fffbea}
+.trip.st-closed{border:2px solid #b8bec8;background:#eef0f3;opacity:.75}
+.stbar{display:flex;gap:6px}.stbar button{flex:1;min-height:44px;border-radius:12px;border:1px solid #d6dbe3;background:#fff;font-size:15px}
+.stbar button.on[data-st=""]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.stbar button.on[data-st="submitted"]{background:#e0a100;color:#fff;border-color:#e0a100}
+.stbar button.on[data-st="closed"]{background:#7b8494;color:#fff;border-color:#7b8494}
 .trip .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;background:var(--acc2);flex:0 0 auto}
 .trip .t{flex:1;min-width:0}.trip .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mut{color:var(--mut);font-size:13px}
@@ -112,7 +118,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29p';
+const APP_VER = '2026-11-30a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -152,9 +158,17 @@ function bar(title, {back=null, edit=null}={}){
   $('#back').classList.toggle('hide', !back); $('#back').onclick = back;
   $('#edit').classList.toggle('hide', !edit); $('#edit').onclick = edit;
 }
+const STATUS = {'':['📝','整理中'], submitted:['📤','已提交'], closed:['✅','已結案']};
+const LOCKED = () => !!(TRIP && TRIP.status);
+function lockMsg(){ toast(`這個案件${STATUS[TRIP.status][1]}，不能修改。要改請到「檢查」把狀態切回「整理中」`, 4000); }
 function openSheet(html, bind){
   const s = $('#sheet'); s.innerHTML = '<div class="grab"></div><button class="sx" onclick="closeSheet()" aria-label="關閉">✕</button>' + html; $('#sbg').style.display='block';
   requestAnimationFrame(() => s.classList.add('on')); bind && bind(s);
+  if (LOCKED() && !s.dataset.free) {
+    s.querySelectorAll('input,select,textarea,button:not(.sx)').forEach(el => { el.disabled = true; });
+    s.querySelector('.sx').insertAdjacentHTML('afterend', `<div class="card" style="background:#fffbea;margin-bottom:10px">🔒 ${STATUS[TRIP.status][1]}：只能查看，不能修改</div>`);
+  }
+  delete s.dataset.free;
 }
 function closeSheet(){ $('#sheet').classList.remove('on'); $('#sbg').style.display='none'; }
 $('#sbg').onclick = closeSheet;
@@ -208,9 +222,9 @@ async function viewList(){
     const r = await call('listTrips');
     const draw = () => {
       const on = SEL && SEL.kind==='trips';
-      $('#list').innerHTML = r.trips.length ? r.trips.map(t => `<div class="card trip ${on&&SEL.ids.has(t.id)?'picked':''}" data-id="${esc(t.id)}">
+      $('#list').innerHTML = r.trips.length ? r.trips.map(t => `<div class="card trip ${t.status?'st-'+t.status:''} ${on&&SEL.ids.has(t.id)?'picked':''}" data-id="${esc(t.id)}">
         ${on?`<span class="ck">${SEL.ids.has(t.id)?'✓':''}</span>`:''}<div class="ic">${t.kind==='overseas'?'✈️':'🚄'}</div>
-        <div class="t"><b>${esc(t.name)}</b><span class="mut">${esc(t.start)} ～ ${esc(t.end)}</span></div>${on?'':'<span class="mut">›</span>'}</div>`).join('')
+        <div class="t"><b>${esc(t.name)}</b><span class="mut">${esc(t.start)} ～ ${esc(t.end)}</span>${t.status?`<span class="pill" style="margin-top:4px">${STATUS[t.status][0]} ${STATUS[t.status][1]}</span>`:''}</div>${on?'':'<span class="mut">›</span>'}</div>`).join('')
         : '<div class="card empty">還沒有出差案件<br>按上面的「新增出差」開始</div>';
       $$('.trip').forEach(el => el.onclick = () => {
         if (!on) return openTrip(el.dataset.id);
@@ -264,7 +278,7 @@ function tabsDef(){ return [['check','檢查'],['files','收據'],['items','明�
 function viewTrip(){
   selEnd(); bar(TRIP.name, {back:viewList, edit:editTripSheet});
   if (!tabsDef().some(t=>t[0]===TAB)) TAB='check';
-  $('#tabs').classList.remove('hide'); $('#fab').classList.remove('hide');
+  $('#tabs').classList.remove('hide'); $('#fab').classList.toggle('hide', LOCKED());
   render();
 }
 // 排序：先項目（類別→細目），再日期、時間
@@ -297,8 +311,8 @@ function editTripSheet(){
     $('#ok').onclick = () => { readTripForm(TRIP); save(); closeSheet(); viewTrip(); };
   });
 }
-function save(){ clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await call('saveTrip', {trip:TRIP}); } catch(e){ toast('儲存失敗：'+e.message); } }, 500); }
-async function saveNow(){ clearTimeout(saveTimer); const r = await call('saveTrip', {trip:TRIP}); TRIP.files = r.trip.files; }
+function save(){ if (LOCKED()) return; clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await call('saveTrip', {trip:TRIP}); } catch(e){ toast('儲存失敗：'+e.message); } }, 500); }
+async function saveNow(){ if (LOCKED()) return; clearTimeout(saveTimer); const r = await call('saveTrip', {trip:TRIP}); TRIP.files = r.trip.files; }
 
 /* ----- 檢查 ----- */
 function checks(){
@@ -368,7 +382,15 @@ function payInfo(){
 function rCheck(c){
   const t = TRIP, bad = c.list.filter(x=>x[0]==='bad');
   setTimeout(() => $$('[data-ci]').forEach(el => el.onclick = () => itemSheet(+el.dataset.ci)), 0);
+  setTimeout(() => $$('.stbar button').forEach(b => b.onclick = async () => {
+    const v = b.dataset.st; if (v === (TRIP.status||'')) return;
+    if (v && !window.confirm(`改成「${STATUS[v][1]}」？之後只能查看、不能修改（可以再切回整理中）`)) return;
+    const old = TRIP.status || ''; TRIP.status = v;
+    try { const r = await call('saveTrip', {trip:TRIP}); TRIP.files = r.trip.files; viewTrip(); toast(`${STATUS[v][0]} 已改成「${STATUS[v][1]}」`); if (!v) tidyTrip(); }
+    catch(e){ TRIP.status = old; toast('改狀態失敗：' + e.message, 4000); }
+  }), 0);
   $('#app').innerHTML = `<div class="grid">
+   <div class="card"><div class="mut" style="margin-bottom:6px">案件狀態</div><div class="stbar">${Object.entries(STATUS).map(([k,[ic,l]]) => `<button data-st="${k}" class="${(t.status||'')===k?'on':''}">${ic} ${l}</button>`).join('')}</div>${t.status?`<div class="mut" style="margin-top:6px">🔒 只能查看、可以下載 PDF／Excel；要修改請切回「整理中」</div>`:''}</div>
    <div class="card"><div class="sum"><div class="ring" style="--p:${c.pct}"><span>${c.pct}%</span></div>
      <div><div class="big">${yen(c.total)}</div><div class="mut">${t.items.length} 筆明細・總里程 ${c.km.toFixed(1)} km</div>
      <div style="margin-top:4px"><span class="pill">${t.kind==='overseas'?'✈️ 國外':'🚄 國內'}</span><span class="pill">${md(t.start)}～${md(t.end)}</span>${t.hasKosai?'<span class="pill">🍽 有交際</span>':''}</div></div></div></div>
@@ -419,6 +441,7 @@ function rFiles(){
 }
 // 先從畫面拿掉（馬上看到效果），再到伺服器刪；失敗就放回去
 async function delFilesNow(fids){
+  if (LOCKED()) return lockMsg();
   const keepFiles = TRIP.files, keepItems = JSON.stringify(TRIP.items);
   TRIP.files = TRIP.files.filter(f => !fids.includes(f.fid));
   TRIP.items.forEach(it => it.fids = (it.fids||[]).filter(x => !fids.includes(x)));
@@ -433,6 +456,7 @@ async function delFilesNow(fids){
   }
 }
 async function rereadFiles(fids){
+  if (LOCKED()) return lockMsg();
   TAB='files'; render();
   for (let i=0; i<fids.length; i++){
     $('#upst').classList.remove('hide'); $('#upmsg').innerHTML = `<span class="spin"></span> AI 重新讀取 ${i+1}/${fids.length}（每個約 5～20 秒）`; $('#upbar').style.width = (i/fids.length*100)+'%';
@@ -549,7 +573,7 @@ async function callRetry(action, payload, tries = 3){
 }
 // 背景 AI 讀取：一次一張，不擋畫面；失敗就留「待讀取」，下次打開案件再讀
 const AIQ = []; let AIQ_RUN = false, AIQ_NOW = null;
-function aiEnqueue(fid){ if (!AIQ.includes(fid) && AIQ_NOW !== fid) AIQ.push(fid); aiRun(); }
+function aiEnqueue(fid){ if (LOCKED()) return; if (!AIQ.includes(fid) && AIQ_NOW !== fid) AIQ.push(fid); aiRun(); }
 async function aiRun(){
   if (AIQ_RUN) return; AIQ_RUN = true; const tid = TRIP && TRIP.id;
   while (AIQ.length && TRIP && TRIP.id === tid) {
@@ -568,6 +592,7 @@ async function aiRun(){
 function aiStatus(){ const n = AIQ.length + (AIQ_NOW ? 1 : 0); const el = document.getElementById('aist'); if (el) { el.classList.toggle('hide', !n); el.innerHTML = `<span class="spin"></span> 已上傳，AI 在背景讀取 ${n} 張（可以繼續操作或離開）`; } }
 async function uploadFiles(list, target, hint){
   if (!list.length) return;
+  if (LOCKED()) { $('#up').value = ''; return lockMsg(); }
   $('#up').value = '';
   const mine = list.map(f => ({file:f, name:f.name, state:'wait', t0:Date.now(), target, hint:hint||''}));
   JOBS.push(...mine); JOB_TOTAL += mine.length;
@@ -893,6 +918,7 @@ function fillKm(){
   return n;
 }
 async function tidyTrip(){
+  if (LOCKED()) return;   // 已提交／結案：不再自動整理
   if (fillKm()) { await saveNow().catch(()=>{}); render(); }
   if (dropRouteOnly()) { await saveNow().catch(()=>{}); render(); }
   { const o = adoptOrphans(); if (o) { await saveNow().catch(()=>{}); render(); toast(`已把 ${o} 張沒對應的收據／地圖配進明細`, 3500); } }

@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-29h';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30a';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -208,7 +208,7 @@ function listTrips_() {
     const f = fo.getFilesByName('trip.json');
     if (!f.hasNext()) continue;
     const t = JSON.parse(f.next().getBlob().getDataAsString('UTF-8'));
-    out.push({ id: t.id, name: t.name, kind: t.kind, start: t.start, end: t.end, updated: t.updated });
+    out.push({ id: t.id, name: t.name, kind: t.kind, start: t.start, end: t.end, updated: t.updated, status: t.status || '' });
   }
   return out.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
 }
