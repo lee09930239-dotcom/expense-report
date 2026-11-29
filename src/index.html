@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29c';
+const APP_VER = '2026-11-29d';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -895,7 +895,7 @@ function itemSheet(i, isNew){
 }
 
 /* ----- 交際 ----- */
-const KCOLS = [['date','交際日期','date'],['place','場所'],['guests','交際相手（公司・姓名）'],['members','本社參加者'],['total','總人數','number'],['amount','交際費（円）','number'],['reason','使用說明（目的）'],['tnum','インボイス番号（日本：T＋13 碼登録番号／台灣：統一發票號碼，例 HU-61104976）'],['project','プロジェクト番号（營業部的專案代號，填一次之後自動帶入）']];
+const KCOLS = [['date','交際日期','date'],['place','場所'],['guests','交際相手（公司・姓名）'],['members','本社參加者'],['total','總人數','number'],['amount','交際費（円）','number'],['reason','使用說明（目的）'],['tnum','インボイス番号'],['project','プロジェクト番号']];
 function rKosai(){
   $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">交際費内訳書會一起放進提交用 PDF（在交際收據前一頁）；BPM 摘要不要寫人名。</p>
    <div class="grid">${TRIP.kosai.map((k,i) => `<div class="card item" data-i="${i}"><div class="ic">🍽</div><div class="m"><b>${esc(k.place||'（未填場所）')}</b>
