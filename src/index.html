@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29a';
+const APP_VER = '2026-11-29b';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -362,25 +362,24 @@ function payInfo(){
   // 截止日遇到週末 → 實際要在前一個上班日簽完
   const work = new Date(last); while (work.getDay() === 0 || work.getDay() === 6) work.setDate(work.getDate()-1);
   const nextPay = last.getDate() === 5 ? new Date(last.getFullYear(), last.getMonth()+1, 20) : new Date(last.getFullYear(), last.getMonth()+2, 5);
-  return { html: `<div class="card" style="border-left:5px solid var(--acc)"><b>💴 預估撥款日：${f(pay)}（${wd(pay)}）</b>
+  return { pay, work, last, nextPay, f, wd, html: `<div class="card" style="border-left:5px solid var(--acc)"><b>💴 預估撥款日：${f(pay)}（${wd(pay)}）</b>
     <div class="mut" style="margin-top:4px">要趕上這次，社長要在 <b style="color:var(--ink)">${f(work)}（${wd(work)}）</b>前簽完${work.getTime()!==last.getTime()?`（截止日 ${f(last)} 是週末）`:''}。簽核要幾天，建議提早 2～3 個上班日送出。<br>晚於 ${f(last)} 才簽完 → 改成 ${f(nextPay)} 撥款。<br>正本當月 25 日前交財會，再到 BPM 勾選已提交。</div></div>` };
 }
 function rCheck(c){
   const t = TRIP, bad = c.list.filter(x=>x[0]==='bad');
-  $('#app').innerHTML = `${payInfo().html}<div class="grid">
+  $('#app').innerHTML = `<div class="grid">
    <div class="card"><div class="sum"><div class="ring" style="--p:${c.pct}"><span>${c.pct}%</span></div>
      <div><div class="big">${yen(c.total)}</div><div class="mut">${t.items.length} 筆明細・總里程 ${c.km.toFixed(1)} km</div>
      <div style="margin-top:4px"><span class="pill">${t.kind==='overseas'?'✈️ 國外':'🚄 國內'}</span><span class="pill">${md(t.start)}～${md(t.end)}</span>${t.hasKosai?'<span class="pill">🍽 有交際</span>':''}</div></div></div></div>
    <div class="card"><dl class="kv"><dt>出張先</dt><dd>${esc(t.dest)||'—'}</dd><dt>事由</dt><dd>${esc(t.purpose)||'—'}</dd><dt>出張者</dt><dd>${esc(t.person)||'—'}　${esc(t.dept)}</dd></dl>
-     <p class="mut" style="margin:10px 0 0">${esc(payHint())}</p></div></div>
+     <p class="mut" style="margin:10px 0 0">${payHint()}</p></div></div>
    <div class="sec">${bad.length ? `還缺 ${bad.length} 項` : '✔ 必要文件齊全'}</div>
    <div class="card"><ul class="chk">${c.list.map(([k,m,s]) => `<li><span class="d ${k}">${k==='ok'?'✓':k==='warn'?'!':'✕'}</span><div><b style="font-weight:600">${esc(m)}</b><div class="mut">${esc(s||'')}</div></div></li>`).join('')}</ul></div>
    <p class="mut" style="padding:0 4px">提交：明細表＋104 出差單＋收據正本＋碳盤查（BPM 黃色欄位）；出差一律簽到社長。</p>`;
 }
 function payHint(){
-  const d = new Date(), day = d.getDate(), y = d.getFullYear(), m = d.getMonth();
-  const p = day<=5 ? new Date(y,m+1,5) : day<=20 ? new Date(y,m+1,20) : new Date(y,m+2,5);
-  return `今天簽核完成 → 預計 ${p.getMonth()+1}/${p.getDate()} 付款。當月帳款請在 ${m+1}/25 前簽完並交正本${CFG.submitTo ? '（' + CFG.submitTo + '）' : ''}，交完到 BPM 勾選已提交。`;
+  const { pay, work, last, nextPay, f, wd } = payInfo();
+  return `<b style="color:var(--ink)">💴 預估 ${f(pay)}（${wd(pay)}）撥款</b>：社長最晚 <b style="color:var(--ink)">${f(work)}（${wd(work)}）</b>要簽完${work.getTime()!==last.getTime()?`（${f(last)} 是週末）`:''}，建議提早 2～3 個上班日送出 BPM。晚於 ${f(last)} 簽完 → 改成 ${f(nextPay)} 撥款。<br>正本請在 ${last.getMonth()+1}/25 前交財會${CFG.submitTo ? '（' + esc(CFG.submitTo) + '）' : ''}，交完到 BPM 勾選已提交。`;
 }
 
 /* ----- 收據 ----- */
