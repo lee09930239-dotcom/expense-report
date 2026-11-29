@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-29g';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-29h';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -66,7 +66,7 @@ function api(action, payload, code) {
       case 'exportMeisaiPdf': return exportMeisaiPdf_(payload.id);
       case 'exportKosaiPdf': return exportKosaiPdf_(payload.id);
       case 'getFile':    return getFile_(payload);
-      case 'routes':     return { ok: true, routes: scanRoutes_() };
+      case 'routes':     return { ok: true, routes: loadRoutes_() };   // 只列使用者自己設為常用的
       case 'saveRoute':  return saveRouteFromTrip_(payload);
       case 'useRoute':   return useRoute_(payload);
       case 'delRoute':   return delRoute_(payload);

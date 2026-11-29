@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29n';
+const APP_VER = '2026-11-29o';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -336,7 +336,7 @@ function checks(){
   }
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
   files.forEach(f => { const d = (f.ai||{}).doc_type === 'route_search' ? null : (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
-  files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !+f.ai.amount && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：到收據頁點開它，在「對應哪一筆明細」選計程車那筆']); });
+  files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !+f.ai.amount && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：點那筆明細，在「🗺 選一張地圖配到這筆」選它']); });
   for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
     const x = t.items[i], y = t.items[j];
     if (x.date === y.date && x.category === y.category && x.subcategory === y.subcategory && !/タクシー|taxi/i.test(x.subcategory+y.subcategory) && nameNear(x.vendor||x.desc, y.vendor||y.desc) && (x.vendor||x.desc) && (y.vendor||y.desc))
@@ -450,8 +450,16 @@ function fileSheet(fid){
     <p class="mut">${[a.date, a.vendor, a.from&&a.to?a.from+'→'+a.to:'', a.amount?(a.currency||'JPY')+' '+a.amount:'', a.distance_km?a.distance_km+' km':'', a.t_number].filter(Boolean).map(esc).join('・')}</p>
     ${f.aiError?`<p class="mut" style="color:var(--bad)">${esc(f.aiError)}</p>`:''}
     ${field('對應哪一筆明細（地圖、收據配錯時在這裡改）', `<select class="i" id="link"><option value="">（不對應）</option>${TRIP.items.map((it,i)=>`<option value="${i}" ${(it.fids||[]).includes(fid)?'selected':''}>#${i+1} ${esc(md(it.date||''))} ${esc(itemTime(it))} ${esc(it.desc||it.subcategory)} ${esc(it.currency&&it.currency!=='JPY'?it.currency+' '+it.amount:yen(it.amount))}</option>`).join('')}</select>`)}
+    ${a.doc_type === 'route_search' ? `<p id="favbox">${f.fromLibrary ? '<span class="pill">⭐ 這張來自常用路線</span>' : `<button class="btn w" id="fav">⭐ 設為常用路線</button>`}</p>` : ''}
     <div class="row"><a class="btn" href="${esc(f.url)}" target="_blank">開啟原檔</a><button class="btn" id="rr">🔄 重新讀取</button><button class="btn danger" id="del">刪除</button></div>
     <p><button class="btn pri w" id="ok">完成</button></p>`, () => {
+    if ($('#fav')) {
+      (async () => { try { if (!ROUTES) ROUTES = (await call('routes')).routes || []; const it = TRIP.items.find(x => (x.fids||[]).includes(fid)), [ef, et] = a.from && a.to ? [a.from, a.to] : (it ? endsOf(it) : ['','']);
+        if (ef && et && ROUTES.some(r => r.key === rKey(ef, et)) && $('#favbox')) $('#favbox').innerHTML = '<span class="pill">⭐ 已是常用路線</span>'; } catch(e){} })();
+      $('#fav').onclick = async () => { $('#fav').disabled = true; $('#fav').textContent = '儲存中…';
+        try { const r = await call('saveRoute', {id:TRIP.id, fid}); ROUTES = r.routes; $('#favbox').innerHTML = `<span class="pill">⭐ ${r.saved ? '已設為常用路線' : '已是常用路線'}</span>`; }
+        catch(e){ $('#fav').disabled = false; $('#fav').textContent = '⭐ 設為常用路線'; toast(String(e.message||e).includes('起訖') ? e.message : '存不進常用：先確認這張地圖有讀到起點、終點（或先配到明細）', 4000); } };
+    }
     $('#ok').onclick = () => { f.ai = f.ai||{}; f.ai.doc_type = $('#dt').value;
       const v = $('#link').value, cur = TRIP.items.findIndex(it => (it.fids||[]).includes(fid));
       if (String(cur) !== v) {
@@ -624,16 +632,18 @@ function toB64(file){
     }; img.onerror = raw; img.src = URL.createObjectURL(file);
   });
 }
-const normSt = s => String(s||'').replace(/駅|\s/g,'').replace(/\(.*?\)|（.*?）/g,'');
+const normSt = s => String(s||'').replace(/駅|\s|　/g,'').replace(/\(.*?\)|（.*?）/g,'');
+const endsOf = it => { if (it.from && it.to) return [it.from, it.to]; const m = String(it.desc||'').split(/→|->|⇒|～|〜/); return m.length === 2 ? m : ['', '']; };
+const sameRoute = (it, a) => { const [f, t] = endsOf(it); return !!(a.from && a.to && f && t && normSt(f) === normSt(a.from) && normSt(t) === normSt(a.to)); };
 function applyAI(file){
   const a = file.ai; if (!a) return;
   const items = TRIP.items;
   const own = items.find(it => (it.fids||[]).includes(file.fid));
   if (own) { if (a.distance_km && !own.km) own.km = a.distance_km; if (a.time && !own.time && a.doc_type !== 'route_search') own.time = a.time; return; }
-  const same = it => a.from && it.from && normSt(it.from)===normSt(a.from) && normSt(it.to)===normSt(a.to);
+  const same = it => sameRoute(it, a);
   const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
   if (a.doc_type === 'route_search') {
-    const hit = items.filter(same); if (hit.length) { hit.forEach(it => { it.km = a.distance_km; it.fids.push(file.fid); }); return; }
+    const hit = items.filter(it => same(it) && !(it.fids||[]).some(x => typeOf(x) === 'route_search')); if (hit.length) { hit.forEach(it => { if (a.distance_km) it.km = a.distance_km; it.fids.push(file.fid); }); return; }
     // 有運賃或鐵道細目的＝電車／地鐵路線，不配計程車 → 往下開（或之後合併）成電車那筆，等收據／IC 紀錄上傳
     const railRoute = RAIL.includes(a.subcategory||'') || NO_RECEIPT_OK.includes(a.subcategory||'') || (+a.amount > 0 && !/タクシー/.test(a.subcategory||''));
     if (railRoute) { if (!a.amount) return; }
@@ -665,7 +675,7 @@ function applyAI(file){
       amount:a.doc_type==='route_search'?'':a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
     setActualYen(items[items.length-1], a.amount_jpy);
     { const ni = items[items.length-1], used = new Set(items.flatMap(it => it.fids||[]));
-      if (ni.from && ni.to) TRIP.files.forEach(f => { const r = f.ai||{}; if (r.doc_type === 'route_search' && !used.has(f.fid) && normSt(r.from) === normSt(ni.from) && normSt(r.to) === normSt(ni.to)) { ni.fids.push(f.fid); if (!ni.km && r.distance_km) ni.km = r.distance_km; } }); }
+      if (ni.from && ni.to) TRIP.files.forEach(f => { const r = f.ai||{}; if (r.doc_type === 'route_search' && !used.has(f.fid) && sameRoute(ni, r)) { ni.fids.push(f.fid); if (!ni.km && r.distance_km) ni.km = r.distance_km; } }); }
     if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||a.invoice_no||'', project:CFG.project||''});
   }
 }
@@ -811,13 +821,13 @@ async function dropDupFiles(){
 let ROUTES = null;
 const rKey = (f, t) => { const n = x => String(x||'').replace(/駅|\s|　/g,'').replace(/\(.*?\)|（.*?）/g,''); return n(f) + '→' + n(t); };
 async function routesSheet(){
-  openSheet('<h2>🗺 常用路線</h2><p class="mut">讀取中…（第一次會把各案件裡的路線檔補存進來，要等一下）</p>');
+  openSheet('<h2>🗺 常用路線</h2><p class="mut">讀取中…</p>');
   try { ROUTES = (await call('routes')).routes || []; } catch(e){ openSheet(`<h2>🗺 常用路線</h2><p class="mut">${esc(e.message)}</p>`); return; }
   const draw = () => openSheet(`<h2>🗺 常用路線</h2>
-    <p class="mut">上傳過的 Yahoo 路線／地圖會自動存在這裡（Google Drive「経費精算/常用路線」）。之後明細有同樣起訖點，會自動帶入，不用再上傳。</p>
+    <p class="mut">在收據頁點開一張地圖，按「⭐ 設為常用路線」就會存在這裡（Google Drive「経費精算/常用路線」）。之後明細有同樣起訖點，會自動帶入，不用再上傳。</p>
     ${ROUTES.length ? ROUTES.map(r => `<div class="card" style="display:flex;gap:10px;align-items:center;margin-bottom:8px">${r.thumb?`<img src="${esc(r.thumb)}" style="width:56px;height:56px;object-fit:cover;border-radius:8px">`:'<div style="font-size:28px">🗺</div>'}
       <div style="flex:1;min-width:0"><b>${esc(r.from)} → ${esc(r.to)}</b><div class="mut">${esc(r.subcategory||'')}${r.km?'・'+esc(r.km)+' km':''}${r.amount?'・'+yen(r.amount):''}</div></div>
-      <button class="btn danger" data-dr="${esc(r.key)}" style="min-height:36px;padding:6px 10px">刪除</button></div>`).join('') : '<div class="card empty">還沒有。上傳 Yahoo 路線 PDF 後會自動存進來。</div>'}`, el => {
+      <button class="btn danger" data-dr="${esc(r.key)}" style="min-height:36px;padding:6px 10px">刪除</button></div>`).join('') : '<div class="card empty">還沒有。到收據頁點開地圖，按「⭐ 設為常用路線」。</div>'}`, el => {
     el.querySelectorAll('[data-dr]').forEach(b => b.onclick = async () => {
       if (!window.confirm('從常用路線刪除？（已經放進案件的不受影響）')) return;
       try { ROUTES = (await call('delRoute', {key:b.dataset.dr})).routes; draw(); } catch(e){ toast(e.message); }
@@ -829,18 +839,13 @@ async function syncRoutes(){
   try {
     if (!ROUTES) ROUTES = (await call('routes')).routes || [];
     let saved = 0, used = 0;
-    for (const f of TRIP.files) {
-      const a = Object.assign({}, f.ai || {});
-      if (a.doc_type === 'route_search' && (!a.from || !a.to)) { const it = TRIP.items.find(x => (x.fids||[]).includes(f.fid) && x.from && x.to); if (it) { a.from = it.from; a.to = it.to; } }
-      if (a.doc_type === 'route_search' && a.from && a.to && !f.fromLibrary && !ROUTES.some(r => r.key === rKey(a.from, a.to))) {
-        const r = await call('saveRoute', {id:TRIP.id, fid:f.fid}); ROUTES = r.routes; if (r.saved) saved++;
-      }
-    }
     const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
     for (const it of TRIP.items) {
-      if (it.category !== '交通費' || /タクシー|飛行機/.test(it.subcategory||'') || !it.from || !it.to) continue;
+      const [ef, et] = endsOf(it);
+      if (it.category !== '交通費' || /タクシー|飛行機/.test(it.subcategory||'') || !ef || !et) continue;
       if ((it.fids||[]).some(x => typeOf(x) === 'route_search')) continue;
-      const r = ROUTES.find(x => x.key === rKey(it.from, it.to)); if (!r) continue;
+      if (TRIP.files.some(f => (f.ai||{}).doc_type === 'route_search' && sameRoute(it, f.ai))) continue;   // 這趟已經有上傳同路段的地圖，用那張
+      const r = ROUTES.find(x => x.key === rKey(ef, et)); if (!r) continue;
       const res = await call('useRoute', {id:TRIP.id, key:r.key});
       TRIP.files = res.trip.files; it.fids.push(res.file.fid); if (!it.km && r.km) it.km = r.km; used++;
     }
@@ -872,7 +877,7 @@ function dropEmptyShells(){
 function adoptOrphans(){
   const used = new Set(TRIP.items.flatMap(it => it.fids||[])); let n = 0;
   TRIP.files.forEach(f => { const a = f.ai;
-    if (!a || f.aiError || used.has(f.fid) || !a.amount || !['receipt','ic_record','flight_ticket','hotel'].includes(a.doc_type)) return;
+    if (!a || f.aiError || used.has(f.fid) || (!a.amount && a.doc_type !== 'route_search') || !['receipt','ic_record','flight_ticket','hotel','route_search'].includes(a.doc_type)) return;
     const before = TRIP.items.length; applyAI(f);
     if (TRIP.items.length !== before || TRIP.items.some(it => (it.fids||[]).includes(f.fid))) n++; });
   return n;
@@ -884,7 +889,7 @@ function dropRouteOnly(){
 }
 async function tidyTrip(){
   if (dropRouteOnly()) { await saveNow().catch(()=>{}); render(); }
-  { const o = adoptOrphans(); if (o) { await saveNow().catch(()=>{}); render(); toast(`已把 ${o} 張沒對應的收據配進明細`, 3500); } }
+  { const o = adoptOrphans(); if (o) { await saveNow().catch(()=>{}); render(); toast(`已把 ${o} 張沒對應的收據／地圖配進明細`, 3500); } }
   TRIP.files.filter(f => f.aiError === '待讀取').forEach(f => aiEnqueue(f.fid));
   { let d = 0; TRIP.items.forEach(it => { const u = [...new Set(it.fids||[])]; if (u.length !== (it.fids||[]).length) { it.fids = u; d++; } }); if (d) await saveNow().catch(()=>{}); }
   { const e = dropEmptyShells(); if (e) { await saveNow().catch(()=>{}); render(); toast(`已刪除 ${e} 筆沒有附檔的重複明細`, 4000); } }
@@ -936,6 +941,7 @@ function itemSheet(i, isNew){
     ${field('内訳（場所）', inp('ds', x.desc))}
     ${field('時間（乘車／開票）', inp('tm', itemTime(x), 'time'))}
     <div class="mut" style="margin-top:8px">附檔（點開看原檔）</div>${evidenceHtml(x)}
+    ${!isNew && x.category==='交通費' ? `<div id="pickmap"></div>` : ''}
     ${isNew?'':`<div class="row" style="margin-bottom:8px">${x.category==='交通費'?`<button class="btn" id="upmap">🗺 上傳地圖／路線</button>`:''}<button class="btn" id="uprc">🧾 上傳收據</button></div><input type="file" id="upi" class="hide" multiple accept="image/*,application/pdf">`}
     <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
     ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div>${field('實際日圓金額（刷卡單上的 JPY，有就填，會優先用）', inp('jy', x.jpyFixed||'', 'number', 'inputmode="numeric"'))}<p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
@@ -951,6 +957,22 @@ function itemSheet(i, isNew){
       const fid = b.dataset.rmf; x.fids = (x.fids||[]).filter(y => y !== fid); b.closest('.thumb').style.display = 'none';
       await delFilesNow([fid]); });
     $$('[data-ef]').forEach(el => el.onclick = () => { const f = TRIP.files.find(y => y.fid === el.dataset.ef); if (f) window.open(f.url, '_blank'); });
+    if ($('#pickmap')) (async () => {
+      const used = new Set(TRIP.items.flatMap(it => it.fids||[]));
+      const mine = TRIP.files.filter(f => (f.ai||{}).doc_type === 'route_search' && !used.has(f.fid));
+      try { if (!ROUTES) ROUTES = (await call('routes')).routes || []; } catch(e){ ROUTES = ROUTES || []; }
+      const [ef, et] = endsOf(x), lib = ROUTES.filter(r => !TRIP.files.some(f => f.fromLibrary === r.key && (x.fids||[]).includes(f.fid)));
+      const good = r => ef && et && normSt(r.from) === normSt(ef) && normSt(r.to) === normSt(et);
+      if (!mine.length && !lib.length) return;
+      const box = $('#pickmap'); if (!box) return;
+      box.innerHTML = field('🗺 選一張地圖配到這筆', `<select class="i" id="pm"><option value="">（選擇）</option>${mine.length?`<optgroup label="這趟上傳、還沒配的">${mine.map(f => `<option value="f:${esc(f.fid)}">${good(f.ai)?'✓ ':''}${esc((f.ai.from&&f.ai.to)?f.ai.from+'→'+f.ai.to:f.name)}${f.ai.distance_km?'・'+esc(f.ai.distance_km)+' km':''}</option>`).join('')}</optgroup>`:''}${lib.length?`<optgroup label="⭐ 常用路線">${lib.map(r => `<option value="r:${esc(r.key)}">${good(r)?'✓ ':''}${esc(r.from+'→'+r.to)}${r.km?'・'+esc(r.km)+' km':''}</option>`).join('')}</optgroup>`:''}</select>`);
+      $('#pm').onchange = async () => { const v = $('#pm').value; if (!v) return;
+        try {
+          if (v.startsWith('f:')) { const f = TRIP.files.find(y => y.fid === v.slice(2)); (x.fids ||= []).push(f.fid); if (f.ai.distance_km) x.km = f.ai.distance_km; }
+          else { toast('從常用路線帶入中…'); const r = ROUTES.find(y => y.key === v.slice(2)), res = await call('useRoute', {id:TRIP.id, key:r.key}); TRIP.files = res.trip.files; (x.fids ||= []).push(res.file.fid); if (r.km) x.km = r.km; }
+          await saveNow().catch(()=>{}); toast('✓ 地圖已配到這筆', 2500); itemSheet(i);
+        } catch(e){ toast(e.message, 4000); } };
+    })();
     if ($('#upi')) { let hint = '';
       if ($('#upmap')) $('#upmap').onclick = () => { hint = 'route_search'; $('#upi').click(); };
       $('#uprc').onclick = () => { hint = ''; $('#upi').click(); };
