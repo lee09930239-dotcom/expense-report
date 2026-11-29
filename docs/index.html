@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29h';
+const APP_VER = '2026-11-29i';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -320,7 +320,7 @@ function checks(){
       const rc = taxi ? (attached > proofs.filter(p => p === 'route_search').length) : proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
       if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, proofs.includes('route_search') ? '已有路線，等 IC 卡紀錄／收據上傳後會自動合併進來' : '建議附 IC 卡扣款紀錄']); }
       else if (!rc) out.push(['bad', n, '需要領收書（發票）']);
-      if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖：在明細按「🗺 開 Google 地圖」截圖路線上傳（碳盤查用）']);
+      if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖 → 點這裡，按「📎 上傳這筆的地圖」']);
       if (RAIL.includes(it.subcategory) && !it.km) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
     if (it.currency && it.currency!=='JPY' && !it.rate) out.push(['warn', n, '匯率自動抓取中…（抓不到請到明細手動填）']);
@@ -367,6 +367,7 @@ function payInfo(){
 }
 function rCheck(c){
   const t = TRIP, bad = c.list.filter(x=>x[0]==='bad');
+  setTimeout(() => $$('[data-ci]').forEach(el => el.onclick = () => itemSheet(+el.dataset.ci)), 0);
   $('#app').innerHTML = `<div class="grid">
    <div class="card"><div class="sum"><div class="ring" style="--p:${c.pct}"><span>${c.pct}%</span></div>
      <div><div class="big">${yen(c.total)}</div><div class="mut">${t.items.length} 筆明細・總里程 ${c.km.toFixed(1)} km</div>
@@ -374,7 +375,7 @@ function rCheck(c){
    <div class="card"><dl class="kv"><dt>出張先</dt><dd>${esc(t.dest)||'—'}</dd><dt>事由</dt><dd>${esc(t.purpose)||'—'}</dd><dt>出張者</dt><dd>${esc(t.person)||'—'}　${esc(t.dept)}</dd></dl>
      <p class="mut" style="margin:10px 0 0">${payHint()}</p></div></div>
    <div class="sec">${bad.length ? `還缺 ${bad.length} 項` : '✔ 必要文件齊全'}</div>
-   <div class="card"><ul class="chk">${c.list.map(([k,m,s]) => `<li><span class="d ${k}">${k==='ok'?'✓':k==='warn'?'!':'✕'}</span><div><b style="font-weight:600">${esc(m)}</b><div class="mut">${esc(s||'')}</div></div></li>`).join('')}</ul></div>
+   <div class="card"><ul class="chk">${c.list.map(([k,m,s]) => `<li ${/^#\d+/.test(m)?`data-ci="${+m.match(/^#(\d+)/)[1]-1}" style="cursor:pointer"`:''}><span class="d ${k}">${k==='ok'?'✓':k==='warn'?'!':'✕'}</span><div><b style="font-weight:600">${esc(m)}</b><div class="mut">${esc(s||'')}</div></div></li>`).join('')}</ul></div>
    <p class="mut" style="padding:0 4px">提交：明細表＋104 出差單＋收據正本＋碳盤查（BPM 黃色欄位）；出差一律簽到社長。</p>`;
 }
 function payHint(){
@@ -555,12 +556,12 @@ async function aiRun(){
   if (TRIP && TRIP.id === tid) { mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); }
 }
 function aiStatus(){ const n = AIQ.length + (AIQ_NOW ? 1 : 0); const el = document.getElementById('aist'); if (el) { el.classList.toggle('hide', !n); el.innerHTML = `<span class="spin"></span> 已上傳，AI 在背景讀取 ${n} 張（可以繼續操作或離開）`; } }
-async function uploadFiles(list){
+async function uploadFiles(list, target){
   if (!list.length) return;
   $('#up').value = '';
-  const mine = list.map(f => ({file:f, name:f.name, state:'wait', t0:Date.now()}));
+  const mine = list.map(f => ({file:f, name:f.name, state:'wait', t0:Date.now(), target}));
   JOBS.push(...mine); JOB_TOTAL += mine.length;
-  TAB = 'files'; jobsRefresh();
+  if (!target) TAB = 'files'; jobsRefresh();
   if (!JOB_TIMER) JOB_TIMER = setInterval(jobsTick, 1000);
   const tripId = TRIP.id;
   const worker = async () => {
@@ -576,7 +577,11 @@ async function uploadFiles(list){
         if (TRIP && TRIP.id === tripId && !TRIP.files.some(f => f.fid===r.file.fid)) TRIP.files.push(r.file);
         // 第 2 段：AI 讀取（失敗也沒關係，檔案已經在，之後會自動再讀）
         const file = r.file;
-        if (TRIP && TRIP.id === tripId) { if (file.ai) applyAI(file); else aiEnqueue(file.fid); }
+        if (TRIP && TRIP.id === tripId) {
+          if (j.target && TRIP.items.includes(j.target)) { j.target.fids = [...new Set([...(j.target.fids||[]), file.fid])]; save(); toast('✓ 已掛到這筆明細', 2500); }
+          if (file.ai) applyAI(file); else aiEnqueue(file.fid);
+          render();
+        }
         JOBS.splice(JOBS.indexOf(j), 1);
       } catch(e){ j.state = 'err'; j.err = errText(e); }
       jobsRefresh();
@@ -620,6 +625,8 @@ const normSt = s => String(s||'').replace(/駅|\s/g,'').replace(/\(.*?\)|（.*?�
 function applyAI(file){
   const a = file.ai; if (!a) return;
   const items = TRIP.items;
+  const own = items.find(it => (it.fids||[]).includes(file.fid));
+  if (own) { if (a.distance_km && !own.km) own.km = a.distance_km; if (a.time && !own.time && a.doc_type !== 'route_search') own.time = a.time; return; }
   const same = it => a.from && it.from && normSt(it.from)===normSt(a.from) && normSt(it.to)===normSt(a.to);
   const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
   if (a.doc_type === 'route_search') {
@@ -628,7 +635,7 @@ function applyAI(file){
     const railRoute = RAIL.includes(a.subcategory||'') || NO_RECEIPT_OK.includes(a.subcategory||'') || (+a.amount > 0 && !/タクシー/.test(a.subcategory||''));
     if (railRoute) { if (!a.amount) return; }
     // 計程車的地圖（Google 地圖，沒有運賃）：同一天、還沒有地圖的計程車；起訖點有對到的優先
-    const taxis = railRoute ? [] : items.filter(it => /タクシー/.test(it.subcategory||'') && it.date === a.date && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
+    const taxis = railRoute ? [] : items.filter(it => /タクシー/.test(it.subcategory||'') && (!a.date || it.date === a.date) && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
     const txt = it => (it.from||'') + (it.to||'') + (it.desc||'');
     const t = taxis.find(it => (a.to && txt(it).includes(String(a.to).slice(0,2))) || (a.from && txt(it).includes(String(a.from).slice(0,2)))) || (taxis.length === 1 ? taxis[0] : null);
     if (t) { t.fids.push(file.fid); if (a.distance_km && !t.km) t.km = a.distance_km; return; }
@@ -907,6 +914,7 @@ function itemSheet(i, isNew){
     ${field('内訳（場所）', inp('ds', x.desc))}
     ${field('時間（乘車／開票）', inp('tm', itemTime(x), 'time'))}
     <div class="mut" style="margin-top:8px">附檔（點開看原檔）</div>${evidenceHtml(x)}
+    ${isNew?'':`<button class="btn w" id="upit" style="margin-bottom:8px">📎 上傳這筆的${/タクシー/.test(x.subcategory||'')?'地圖':RAIL.includes(x.subcategory||'')?'路線／收據':'收據'}（直接掛在這筆）</button><input type="file" id="upi" class="hide" multiple accept="image/*,application/pdf">`}
     <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
     ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div>${field('實際日圓金額（刷卡單上的 JPY，有就填，會優先用）', inp('jy', x.jpyFixed||'', 'number', 'inputmode="numeric"'))}<p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
@@ -921,6 +929,7 @@ function itemSheet(i, isNew){
       const fid = b.dataset.rmf; x.fids = (x.fids||[]).filter(y => y !== fid); b.closest('.thumb').style.display = 'none';
       await delFilesNow([fid]); });
     $$('[data-ef]').forEach(el => el.onclick = () => { const f = TRIP.files.find(y => y.fid === el.dataset.ef); if (f) window.open(f.url, '_blank'); });
+    if ($('#upit')) { $('#upit').onclick = () => $('#upi').click(); $('#upi').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; closeSheet(); uploadFiles(fs, x); toast('上傳中，完成會直接掛到這筆', 3000); }; }
     if (ov) $('#getrate').onclick = async () => {
       const cu = $('#cu').value.trim().toUpperCase(); if (!cu || cu==='JPY') return toast('先填幣別，例如 TWD、USD');
       try { const r = await call('rate', {from:cu, date:$('#d1').value}); $('#rt').value = r.rate; toast(`參考匯率 ${r.rate}（${r.source} ${r.date}）`, 5000); } catch(e){ toast(e.message); }
