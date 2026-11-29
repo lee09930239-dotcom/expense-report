@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29e';
+const APP_VER = '2026-11-29f';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -395,12 +395,14 @@ function rFiles(){
      const pk = SEL && SEL.kind==='files';
      if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
      return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(String(x.aiError).slice(0,90))}</div>`:''}</div>`; };
+       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).slice(0,120))}</div>`:''}</div>`; };
      return `${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:''}
      ${rt.length?`<h3 style="margin:18px 4px 4px">🗺 路線・地圖（碳盤查用，不算金額）</h3><p class="mut" style="margin:0 4px 10px">金額以 IC 卡紀錄／收據為準。</p><div class="thumbs">${rt.map(card).join('')}</div>`:''}`; })()
      : (JOBS.length ? '' : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>')}`;
   const pk = SEL && SEL.kind==='files';
-  $$('.thumb').forEach(el => el.onclick = () => {
+  $$('[data-retry]').forEach(el => el.onclick = ev => { ev.stopPropagation(); const j = JOBS[+el.dataset.retry]; if (!j) return;
+    JOBS.splice(JOBS.indexOf(j), 1); JOB_TOTAL = Math.max(0, JOB_TOTAL - 1); uploadFiles([j.file]); });
+  $$('.thumb:not(.pend)').forEach(el => el.onclick = () => {
     if (!pk) return fileSheet(el.dataset.f);
     SEL.ids.has(el.dataset.f) ? SEL.ids.delete(el.dataset.f) : SEL.ids.add(el.dataset.f); rFiles();
   });
@@ -500,7 +502,7 @@ let JOBS = [], JOB_TOTAL = 0, JOB_TIMER = null;
 const JOB_LABEL = {wait:'等待中', prep:'壓縮照片', up:'上傳＋AI 讀取中', err:'失敗'};
 function pendCard(j){
   const sec = Math.round((Date.now() - j.t0) / 1000);
-  return `<div class="thumb pend ${j.state==='err'?'err':''}">${j.thumb?`<div class="pv"><img src="${j.thumb}" alt=""></div>`:''}<div class="ty" style="display:flex;gap:8px;align-items:center">${j.state==='err'?'⚠️':j.state==='wait'?'⏳':'<span class="spin"></span>'} ${JOB_LABEL[j.state]}</div>
+  return `<div class="thumb pend ${j.state==='err'?'err':''}" ${j.state==='err'?`data-retry="${JOBS.indexOf(j)}" style="cursor:pointer"`:''}>${j.thumb?`<div class="pv"><img src="${j.thumb}" alt=""></div>`:''}<div class="ty" style="display:flex;gap:8px;align-items:center">${j.state==='err'?'⚠️':j.state==='wait'?'⏳':'<span class="spin"></span>'} ${JOB_LABEL[j.state]}</div>
     <div class="mut" style="word-break:break-all">${esc(j.name)}</div><div class="mut">${j.state==='err'?esc(j.err):j.state==='wait'?'':sec+' 秒'}</div></div>`;
 }
 const jobsDone = () => JOB_TOTAL - JOBS.filter(j => j.state!=='err').length;
@@ -514,6 +516,15 @@ function jobsRefresh(){
   const fab = $('#fab'); const left = JOBS.filter(j => j.state!=='err').length;
   fab.innerHTML = left ? `<span class="spin" style="border-color:#ffffff66;border-top-color:#fff"></span> ${jobsDone()}/${JOB_TOTAL}` : '📷 上傳';
   if (TAB==='files' && TRIP) render();
+}
+// 把各種錯誤翻成看得懂的原因
+function errText(e){
+  const m = String((e && (e.message || e)) || '').trim();
+  if (!m) return '沒有收到伺服器回應（可能網路中斷或逾時），點這張卡重試';
+  if (/Load failed|Failed to fetch|NetworkError|network/i.test(m)) return '網路中斷或連線逾時（' + m + '），點這張卡重試';
+  if (/did not match the expected pattern|Unexpected token|JSON/i.test(m)) return '伺服器處理太久或出錯，沒有回傳結果（' + m + '），點這張卡重試';
+  if (/429|quota|RESOURCE_EXHAUSTED/i.test(m)) return 'Gemini 免費額度暫時用完，稍後再點這張卡重試（' + m.slice(0, 60) + '）';
+  return m + '（點這張卡重試）';
 }
 async function uploadFiles(list){
   if (!list.length) return;
@@ -537,7 +548,7 @@ async function uploadFiles(list){
           applyAI(r.file);
         }
         JOBS.splice(JOBS.indexOf(j), 1);
-      } catch(e){ j.state = 'err'; j.err = e.message; }
+      } catch(e){ j.state = 'err'; j.err = errText(e); }
       jobsRefresh();
     }
   };
@@ -546,7 +557,7 @@ async function uploadFiles(list){
     const errs = JOBS.filter(j => j.state==='err');
     if (TRIP && TRIP.id === tripId) { fixUber(); await saveNow().catch(e => toast(e.message)); tidyTrip(); }
     toast(errs.length ? `完成，但 ${errs.length} 個失敗（卡片上有原因，可重新上傳）` : `✓ ${JOB_TOTAL} 個檔案處理完成`, 4000);
-    setTimeout(() => { JOBS = JOBS.filter(j => j.state!=='err'); JOB_TOTAL = JOBS.length; clearInterval(JOB_TIMER); JOB_TIMER = null; jobsRefresh(); }, errs.length ? 15000 : 0);
+    if (!errs.length) { JOBS = []; JOB_TOTAL = 0; clearInterval(JOB_TIMER); JOB_TIMER = null; jobsRefresh(); }
   }
 }
 async function uploadFiles_old(list){
