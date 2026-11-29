@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-29f';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-29g';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -50,7 +50,7 @@ function api(action, payload, code) {
   payload = payload || {};
   try {
     switch (action) {
-      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '', project: props.getProperty('PREF_PROJECT') || 'E04026B001', aiUsed: usedToday_(), aiKeys: geminiKeys_().length, aiOut: quotaOut_().length };   // 預設：2026年度部門預算-営業部費用
+      case 'ping':       return { ok: true, ver: SERVER_VER, submitTo: props.getProperty('SUBMIT_TO') || '', project: props.getProperty('PREF_PROJECT') || 'E04026B001', aiUsed: usedToday_(), aiKeys: geminiKeys_().length, aiKeyProps: Object.keys(props.getProperties()).filter(k => /GEMINI/i.test(k) && !/USED|QUOTA|MODEL/i.test(k)), aiOut: quotaOut_().length };   // 預設：2026年度部門預算-営業部費用
       case 'setPref':    if (payload.project != null) props.setProperty('PREF_PROJECT', String(payload.project).slice(0, 40)); return { ok: true };
       case 'listTrips':  return { ok: true, trips: listTrips_() };
       case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
@@ -404,7 +404,11 @@ function listModels_(key) {
 // 今天（太平洋時間，= 台灣下午 4 點換日）額度用完的型號
 function geminiKeys_() {
   const pr = PropertiesService.getScriptProperties().getProperties(), out = [];
-  Object.keys(pr).filter(k => /^GEMINI_API_KEY\d*$/.test(k)).sort().forEach(k => String(pr[k]).split(/[,\s]+/).forEach(v => { v = v.trim(); if (v && out.indexOf(v) < 0) out.push(v); }));
+  // 名稱含 GEMINI 的屬性都算（GEMINI_API_KEY、GEMINI_API_KEY2…）；值裡面用什麼隔開都可以（, ，、; 換行 空白）
+  Object.keys(pr).filter(k => /GEMINI/i.test(k) && !/USED|QUOTA|MODEL/i.test(k)).sort().forEach(k => {
+    const v = String(pr[k]), m = v.match(/AIza[0-9A-Za-z_\-]{20,}/g) || v.split(/[\s,，、;；|]+/);
+    m.forEach(x => { x = x.trim(); if (x && out.indexOf(x) < 0) out.push(x); });
+  });
   return out;
 }
 // 今天呼叫 Gemini 幾次（給 App 顯示，看得出額度花在哪）

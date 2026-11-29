@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29m';
+const APP_VER = '2026-11-29n';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -200,7 +200,7 @@ async function viewList(){
   selEnd();
   $('#app').innerHTML = `<button class="btn acc w" id="new" style="margin-bottom:12px">＋ 新增出差</button><div class="tools"><button class="btn" id="selT" style="min-height:36px;padding:6px 12px">☑ 選取</button></div><div id="list" class="grid g3"><div class="card empty">讀取中…</div></div>
    <button class="btn w" id="routes" style="margin:14px 0 0">🗺 常用路線（共用的 Yahoo 路線／地圖）</button>
-   <div class="ver"><span>App ${APP_VER}<br>伺服器 ${esc(CFG.ver||"?")}${CFG.aiKeys!=null?`<br>今天 AI 讀了 ${CFG.aiUsed} 次・金鑰 ${CFG.aiKeys} 把`:''}</span><button class="btn" id="chkup" style="min-height:36px;padding:6px 12px;white-space:nowrap;flex:0 0 auto">🔄 檢查更新</button></div>`;
+   <div class="ver"><span>App ${APP_VER}<br>伺服器 ${esc(CFG.ver||"?")}${CFG.aiKeys!=null?`<br>今天 AI 讀了 ${CFG.aiUsed} 次・金鑰 ${CFG.aiKeys} 把${CFG.aiKeyProps?`（${esc(CFG.aiKeyProps.join('、'))}）`:''}`:''}</span><button class="btn" id="chkup" style="min-height:36px;padding:6px 12px;white-space:nowrap;flex:0 0 auto">🔄 檢查更新</button></div>`;
   $('#new').onclick = newTripSheet;
   $('#chkup').onclick = () => checkUpdate(true);
   $('#routes').onclick = routesSheet;
