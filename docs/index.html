@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29i';
+const APP_VER = '2026-11-29j';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -548,7 +548,7 @@ async function aiRun(){
       const r = await callRetry('reread', {id:tid, fid, kind:TRIP.kind}, 2);
       if (!TRIP || TRIP.id !== tid) break;
       const f = r.file; const i = TRIP.files.findIndex(x => x.fid === fid);
-      if (f && i >= 0) { TRIP.files[i] = f; if (f.ai) { applyAI(f); await saveNow().catch(()=>{}); } }
+      if (f && i >= 0) { TRIP.files[i] = f; if (f.ai) { applyAI(f); adoptOrphans(); await saveNow().catch(()=>{}); } }
     } catch(e){ const f = TRIP && TRIP.files.find(x => x.fid === fid); if (f) f.aiError = errText(e); }
     AIQ_NOW = null; render();
   }
@@ -862,7 +862,17 @@ function dropEmptyShells(){
   TRIP.items = TRIP.items.filter(it => !( !(it.fids||[]).length && +it.amount && TRIP.items.some(o => o !== it && (o.fids||[]).length && o.date === it.date && +o.amount === +it.amount && (o.currency||'JPY') === (it.currency||'JPY')) ));
   return n0 - TRIP.items.length;
 }
+// 讀到內容、有金額，卻沒有掛在任何明細的收據／IC 紀錄 → 重新配一次（沒有對到就自動開新的一筆）
+function adoptOrphans(){
+  const used = new Set(TRIP.items.flatMap(it => it.fids||[])); let n = 0;
+  TRIP.files.forEach(f => { const a = f.ai;
+    if (!a || f.aiError || used.has(f.fid) || !a.amount || !['receipt','ic_record','flight_ticket','hotel'].includes(a.doc_type)) return;
+    const before = TRIP.items.length; applyAI(f);
+    if (TRIP.items.length !== before || TRIP.items.some(it => (it.fids||[]).includes(f.fid))) n++; });
+  return n;
+}
 async function tidyTrip(){
+  { const o = adoptOrphans(); if (o) { await saveNow().catch(()=>{}); render(); toast(`已把 ${o} 張沒對應的收據配進明細`, 3500); } }
   TRIP.files.filter(f => f.aiError === '待讀取').forEach(f => aiEnqueue(f.fid));
   { let d = 0; TRIP.items.forEach(it => { const u = [...new Set(it.fids||[])]; if (u.length !== (it.fids||[]).length) { it.fids = u; d++; } }); if (d) await saveNow().catch(()=>{}); }
   { const e = dropEmptyShells(); if (e) { await saveNow().catch(()=>{}); render(); toast(`已刪除 ${e} 筆沒有附檔的重複明細`, 4000); } }
