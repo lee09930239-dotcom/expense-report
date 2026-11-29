@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29d';
+const APP_VER = '2026-11-29e';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -693,7 +693,8 @@ let BACKFILL = false, BF_DONE = false; // jpyRead=2：新版伺服器已看過�
 async function backfillFiles(){
   if (BACKFILL || !TRIP) return; const tid = TRIP.id;
   const taxiF = f => /タクシー|計程車|taxi/i.test((f.ai.subcategory||'') + (f.ai.vendor||''));
-  const kosaiF = f => f.ai.category === '交際費' && !f.ai.invRead && !f.ai.t_number;
+  const kfids = new Set(TRIP.items.filter(x => x.category === '交際費').flatMap(x => x.fids||[]));
+  const kosaiF = f => (f.ai.category === '交際費' || kfids.has(f.fid)) && !f.ai.invRead && !f.ai.t_number && !f.ai.invoice_no;
   const need = TRIP.files.filter(f => f.ai && !f.aiError && ((taxiF(f) && !f.ai.noRead) || kosaiF(f) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
   BACKFILL = true; let done = 0;
@@ -715,7 +716,11 @@ function syncKosai(){
   let ch = 0;
   (TRIP.kosai||[]).forEach(k => { const it = TRIP.items.find(x => x.category === '交際費' && x.date === k.date && nameNear(x.vendor||x.desc, k.place));
     if (it && jpy(it) && Math.round(+k.amount) !== jpy(it)) { k.amount = jpy(it); ch++; }
-    if (it && !k.tnum) { for (const fid of (it.fids||[])) { const f = TRIP.files.find(y => y.fid === fid), a = (f && f.ai) || {}; const n = a.t_number || a.invoice_no; if (n) { k.tnum = n; ch++; break; } } }
+    if (!k.tnum) {
+      const cand = [...((it && it.fids) || []).map(fid => TRIP.files.find(y => y.fid === fid)).filter(Boolean),
+                    ...TRIP.files.filter(f => f.ai && f.ai.vendor && k.place && f.ai.date === k.date && nameNear(f.ai.vendor, k.place))];
+      for (const f of cand) { const a = f.ai || {}, n = a.t_number || a.invoice_no; if (n) { k.tnum = n; ch++; break; } }
+    }
     if (!k.project && CFG.project) { k.project = CFG.project; ch++; } });
   return ch;
 }
@@ -905,6 +910,7 @@ function rKosai(){
   $('#add').onclick = () => { TRIP.kosai.push({date:TRIP.start}); kosaiSheet(TRIP.kosai.length-1); };
 }
 function kosaiSheet(i){
+  if (syncKosai()) save();
   const k = TRIP.kosai[i];
   openSheet(`<h2>交際 #${i+1}</h2>${KCOLS.map(([f,l,t]) => field(l, f==='reason' ? `<textarea class="i" id="k_${f}" rows="3">${esc(k[f])}</textarea>` : inp('k_'+f, k[f], t||'text'))).join('')}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
