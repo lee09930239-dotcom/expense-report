@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29k';
+const APP_VER = '2026-11-29l';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -303,7 +303,7 @@ async function saveNow(){ clearTimeout(saveTimer); const r = await call('saveTri
 /* ----- 檢查 ----- */
 function checks(){
   const t = TRIP, out = [], files = t.files||[];
-  const typeOf = fid => ((files.find(f=>f.fid===fid)||{}).ai||{}).doc_type;
+  const typeOf = fid => { const f = files.find(f=>f.fid===fid)||{}; return (f.ai||{}).doc_type || f.hint; };
   const has = dt => files.filter(f => (f.ai||{}).doc_type===dt).length;
   const days = t.start && t.end ? Math.round((new Date(t.end)-new Date(t.start))/864e5)+1 : 0;
   const forms = has('trip_form');
@@ -388,7 +388,7 @@ function rFiles(){
   const f = TRIP.files;
   $('#app').innerHTML = `<p class="mut" style="margin:0 4px 10px">收據照片、PDF、IC 卡畫面、Yahoo 路線、104 出差單${TRIP.kind==='overseas'?'、機票、BPM 海外機票飯店需求單':''}都可以丟，AI 會自動分類並填進明細。</p>
    ${f.length?`<div class="tools"><button class="btn" id="selF" style="min-height:36px;padding:6px 12px">${SEL&&SEL.kind==='files'?'完成':'☑ 選取'}</button></div>`:''}
-   ${f.some(x=>x.aiError)?`<button class="btn w" id="rrall" style="margin-bottom:10px">🔄 重新讀取失敗的 ${f.filter(x=>x.aiError).length} 個檔案</button>`:''}
+   ${f.some(x=>x.aiError && x.aiError!=='待讀取')?`<div class="card" style="border:2px solid var(--bad)"><b style="color:var(--bad)">⚠️ AI 讀取失敗 ${f.filter(x=>x.aiError && x.aiError!=='待讀取').length} 張</b><div class="mut">紅框的那幾張。每張下面可以按「重讀」或「刪除」，或全部重讀：</div><button class="btn w" id="rrall" style="margin-top:8px">🔄 全部重讀</button></div>`:''}
    <div id="aist" class="card ${(AIQ.length||AIQ_NOW)?'':'hide'}" style="display:flex;gap:8px;align-items:center;font-size:14px"><span class="spin"></span> 已上傳，AI 在背景讀取 ${AIQ.length+(AIQ_NOW?1:0)} 張（可以繼續操作或離開）</div>
    <div id="upst" class="card jobbar ${JOBS.length?'':'hide'}"><div id="upmsg" style="font-size:14px">${jobsMsg()}</div><div class="prog"><i id="upbar" style="width:${jobsPct()}%"></i></div></div>
    <div class="thumbs" id="pend" style="margin-bottom:10px">${JOBS.map(pendCard).join('')}</div>
@@ -396,8 +396,8 @@ function rFiles(){
      const card = x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      const pk = SEL && SEL.kind==='files';
      if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
-     return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError==='待讀取'?`<span class="pill">${AIQ_NOW===x.fid?'⏳ AI 讀取中':'☁️ 已上傳，等 AI 讀取'}</span>`:x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).slice(0,120))}</div>`:''}</div>`; };
+     return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}" ${x.aiError && x.aiError!=='待讀取'?'style="outline:3px solid var(--bad)"':''}>${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
+       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError==='待讀取'?`<span class="pill">${AIQ_NOW===x.fid?'⏳ AI 讀取中':'☁️ 已上傳，等 AI 讀取'}</span>`:x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).replace('（點這張卡重試）','').slice(0,100))}</div><div class="row" style="margin-top:6px"><button class="btn" data-rr="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">🔄 重讀</button><button class="btn danger" data-dl="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">刪除</button></div>`:''}</div>`; };
      return `${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:''}
      ${rt.length?`<h3 style="margin:18px 4px 4px">🗺 路線・地圖（碳盤查用，不算金額）</h3><p class="mut" style="margin:0 4px 10px">金額以 IC 卡紀錄／收據為準。</p><div class="thumbs">${rt.map(card).join('')}</div>`:''}`; })()
      : (JOBS.length ? '' : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>')}`;
@@ -413,7 +413,9 @@ function rFiles(){
     if (!window.confirm(`刪除 ${SEL.ids.size} 個檔案？（移到 Google Drive 垃圾桶）`)) return;
     await delFilesNow([...SEL.ids]);
   }, '個檔案');
-  if ($('#rrall')) $('#rrall').onclick = () => rereadFiles(f.filter(x=>x.aiError).map(x=>x.fid));
+  if ($('#rrall')) $('#rrall').onclick = () => f.filter(x=>x.aiError && x.aiError!=='待讀取').forEach(x => { x.aiError = '待讀取'; aiEnqueue(x.fid); });
+  $$('[data-rr]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const x = f.find(y => y.fid === b.dataset.rr); if (x) { x.aiError = '待讀取'; aiEnqueue(x.fid); render(); } });
+  $$('[data-dl]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); if (!window.confirm('刪除這張？（移到 Google Drive 垃圾桶）')) return; await delFilesNow([b.dataset.dl]); });
 }
 // 先從畫面拿掉（馬上看到效果），再到伺服器刪；失敗就放回去
 async function delFilesNow(fids){
@@ -556,10 +558,10 @@ async function aiRun(){
   if (TRIP && TRIP.id === tid) { mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); }
 }
 function aiStatus(){ const n = AIQ.length + (AIQ_NOW ? 1 : 0); const el = document.getElementById('aist'); if (el) { el.classList.toggle('hide', !n); el.innerHTML = `<span class="spin"></span> 已上傳，AI 在背景讀取 ${n} 張（可以繼續操作或離開）`; } }
-async function uploadFiles(list, target){
+async function uploadFiles(list, target, hint){
   if (!list.length) return;
   $('#up').value = '';
-  const mine = list.map(f => ({file:f, name:f.name, state:'wait', t0:Date.now(), target}));
+  const mine = list.map(f => ({file:f, name:f.name, state:'wait', t0:Date.now(), target, hint:hint||''}));
   JOBS.push(...mine); JOB_TOTAL += mine.length;
   if (!target) TAB = 'files'; jobsRefresh();
   if (!JOB_TIMER) JOB_TIMER = setInterval(jobsTick, 1000);
@@ -573,11 +575,12 @@ async function uploadFiles(list, target){
         const {data, mime} = await toB64(j.file);
         j.state = 'up'; jobsRefresh();
         // 第 1 段：先把檔案存進 Drive（存好就不會不見）
-        const r = await callRetry('upload', {id:tripId, name:j.name, mime, data, thumb:j.thumb, kind:TRIP.kind, noAI:true});
+        const r = await callRetry('upload', {id:tripId, name:j.name, mime, data, thumb:j.thumb, kind:TRIP.kind, noAI:true, hint:j.hint});
         if (TRIP && TRIP.id === tripId && !TRIP.files.some(f => f.fid===r.file.fid)) TRIP.files.push(r.file);
         // 第 2 段：AI 讀取（失敗也沒關係，檔案已經在，之後會自動再讀）
         const file = r.file;
         if (TRIP && TRIP.id === tripId) {
+          if (j.hint === 'route_search') { const f = TRIP.files.find(y => y.fid === file.fid); if (f) { f.hint = 'route_search'; f.ai = f.ai || {doc_type:'route_search'}; } }
           if (j.target && TRIP.items.includes(j.target)) { j.target.fids = [...new Set([...(j.target.fids||[]), file.fid])]; save(); toast('✓ 已掛到這筆明細', 2500); }
           if (file.ai) applyAI(file); else aiEnqueue(file.fid);
           render();
@@ -745,7 +748,8 @@ async function backfillFiles(){
   const taxiF = f => /タクシー|計程車|taxi/i.test((f.ai.subcategory||'') + (f.ai.vendor||''));
   const kfids = new Set(TRIP.items.filter(x => x.category === '交際費').flatMap(x => x.fids||[]));
   const kosaiF = f => (f.ai.category === '交際費' || kfids.has(f.fid)) && !f.ai.invRead && !f.ai.t_number && !f.ai.invoice_no;
-  const need = TRIP.files.filter(f => f.ai && !f.aiError && ((taxiF(f) && !f.ai.noRead) || kosaiF(f) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
+  const today = new Date().toISOString().slice(0,10);
+  const need = TRIP.files.filter(f => f.ai && !f.aiError && f.ai.tryAt !== today && ((taxiF(f) && !f.ai.noRead) || kosaiF(f) || !('time' in f.ai) || (f.ai.currency && f.ai.currency !== 'JPY' && !f.ai.amount_jpy && f.ai.jpyRead !== 2)) && ['receipt','ic_record','hotel','flight_ticket'].includes(f.ai.doc_type));
   if (!need.length || BF_DONE) { const m = mergeDupItems(); if (m) { await saveNow().catch(()=>{}); render(); toast(`已合併 ${m} 筆重複`, 3500); } return; }
   BACKFILL = true; let done = 0;
   toast(`背景補讀 ${need.length} 張收據的時間（不影響操作）`, 3000);
@@ -932,7 +936,7 @@ function itemSheet(i, isNew){
     ${field('内訳（場所）', inp('ds', x.desc))}
     ${field('時間（乘車／開票）', inp('tm', itemTime(x), 'time'))}
     <div class="mut" style="margin-top:8px">附檔（點開看原檔）</div>${evidenceHtml(x)}
-    ${isNew?'':`<button class="btn w" id="upit" style="margin-bottom:8px">📎 上傳這筆的${/タクシー/.test(x.subcategory||'')?'地圖':RAIL.includes(x.subcategory||'')?'路線／收據':'收據'}（直接掛在這筆）</button><input type="file" id="upi" class="hide" multiple accept="image/*,application/pdf">`}
+    ${isNew?'':`<div class="row" style="margin-bottom:8px">${x.category==='交通費'?`<button class="btn" id="upmap">🗺 上傳地圖／路線</button>`:''}<button class="btn" id="uprc">🧾 上傳收據</button></div><input type="file" id="upi" class="hide" multiple accept="image/*,application/pdf">`}
     <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
     ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div>${field('實際日圓金額（刷卡單上的 JPY，有就填，會優先用）', inp('jy', x.jpyFixed||'', 'number', 'inputmode="numeric"'))}<p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
@@ -947,7 +951,10 @@ function itemSheet(i, isNew){
       const fid = b.dataset.rmf; x.fids = (x.fids||[]).filter(y => y !== fid); b.closest('.thumb').style.display = 'none';
       await delFilesNow([fid]); });
     $$('[data-ef]').forEach(el => el.onclick = () => { const f = TRIP.files.find(y => y.fid === el.dataset.ef); if (f) window.open(f.url, '_blank'); });
-    if ($('#upit')) { $('#upit').onclick = () => $('#upi').click(); $('#upi').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; closeSheet(); uploadFiles(fs, x); toast('上傳中，完成會直接掛到這筆', 3000); }; }
+    if ($('#upi')) { let hint = '';
+      if ($('#upmap')) $('#upmap').onclick = () => { hint = 'route_search'; $('#upi').click(); };
+      $('#uprc').onclick = () => { hint = ''; $('#upi').click(); };
+      $('#upi').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; closeSheet(); uploadFiles(fs, x, hint); toast(hint ? '地圖上傳中，完成會直接掛到這筆' : '收據上傳中，完成會直接掛到這筆', 3000); }; }
     if (ov) $('#getrate').onclick = async () => {
       const cu = $('#cu').value.trim().toUpperCase(); if (!cu || cu==='JPY') return toast('先填幣別，例如 TWD、USD');
       try { const r = await call('rate', {from:cu, date:$('#d1').value}); $('#rt').value = r.rate; toast(`參考匯率 ${r.rate}（${r.source} ${r.date}）`, 5000); } catch(e){ toast(e.message); }
