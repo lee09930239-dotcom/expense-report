@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29o';
+const APP_VER = '2026-11-29p';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -321,7 +321,7 @@ function checks(){
       if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, proofs.includes('route_search') ? '已有路線，等 IC 卡紀錄／收據上傳後會自動合併進來' : '建議附 IC 卡扣款紀錄']); }
       else if (!rc) out.push(['bad', n, '需要領收書（發票）']);
       if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖 → 點這裡，按「📎 上傳這筆的地圖」']);
-      if (RAIL.includes(it.subcategory) && !it.km) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
+      if (RAIL.includes(it.subcategory) && !it.km && !proofs.includes('route_search')) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
     if (it.currency && it.currency!=='JPY' && !it.rate) out.push(['warn', n, '匯率自動抓取中…（抓不到請到明細手動填）']);
   });
@@ -887,7 +887,13 @@ function dropRouteOnly(){
   TRIP.items = TRIP.items.filter(it => !(it._fromAI && !+it.amount && (it.fids||[]).length && it.fids.every(x => typeOf(x) === 'route_search')));
   return n0 - TRIP.items.length;
 }
+function fillKm(){
+  let n = 0;
+  TRIP.items.forEach(it => { if (it.km) return; const f = (it.fids||[]).map(fid => TRIP.files.find(y => y.fid === fid)).find(f => f && f.ai && f.ai.doc_type === 'route_search' && f.ai.distance_km); if (f) { it.km = f.ai.distance_km; n++; } });
+  return n;
+}
 async function tidyTrip(){
+  if (fillKm()) { await saveNow().catch(()=>{}); render(); }
   if (dropRouteOnly()) { await saveNow().catch(()=>{}); render(); }
   { const o = adoptOrphans(); if (o) { await saveNow().catch(()=>{}); render(); toast(`已把 ${o} 張沒對應的收據／地圖配進明細`, 3500); } }
   TRIP.files.filter(f => f.aiError === '待讀取').forEach(f => aiEnqueue(f.fid));
