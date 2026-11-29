@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-29c';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-29d';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -345,7 +345,8 @@ ${allSub}
   const pool = [cache.get('gemini_model') || GEMINI_MODEL].concat(listModels_(key)).filter((m, i, arr) => m && arr.indexOf(m) === i && out.indexOf(m) < 0);
   if (!pool.length) throw new Error('Gemini 今天所有型號的免費額度都用完了（台灣時間下午 4 點重置），之後再按「重新讀取」');
   let res = null, model = null, lastErr = '';
-  for (let k = 0; k < pool.length && k < 8; k++) {
+  const until = Date.now() + 50000;   // 最多等 50 秒，超過就先放棄，之後背景再讀
+  for (let k = 0; k < pool.length && k < 8 && Date.now() < until; k++) {
     model = pool[k];
     res = send(model);
     if (res.getResponseCode() === 400 && /thinking/i.test(res.getContentText())) { delete body.generationConfig.thinkingConfig; res = send(model); }
@@ -356,7 +357,8 @@ ${allSub}
     if (c === 429 && /PerDay|per day/i.test(t)) { markQuotaOut_(model); continue; }   // 今天用完 → 記下來，換下一個
     if (c === 429 || c === 503 || c === 500) {                                // 一分鐘太多／太忙 → 照指示等一次，再不行換下一個
       const d = +((t.match(/"retryDelay":\s*"(\d+)/) || [])[1] || 0);
-      Utilities.sleep(Math.min(40, Math.max(d, 5)) * 1000);
+      const wait = Math.min(40, Math.max(d, 5)) * 1000; if (Date.now() + wait > until) { lastErr = c + '：太忙／一分鐘內太多張'; continue; }
+      Utilities.sleep(wait);
       res = send(model); if (res.getResponseCode() === 200) { cache.put('gemini_model', model, 21600); break; }
       if (res.getResponseCode() === 429 && /PerDay|per day/i.test(res.getContentText())) markQuotaOut_(model);
       continue;
