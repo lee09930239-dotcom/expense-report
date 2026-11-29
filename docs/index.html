@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29f';
+const APP_VER = '2026-11-29g';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -395,7 +395,7 @@ function rFiles(){
      const pk = SEL && SEL.kind==='files';
      if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
      return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).slice(0,120))}</div>`:''}</div>`; };
+       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError==='待讀取'?`<span class="pill">⏳ AI 讀取中</span>`:x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).slice(0,120))}</div>`:''}</div>`; };
      return `${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:''}
      ${rt.length?`<h3 style="margin:18px 4px 4px">🗺 路線・地圖（碳盤查用，不算金額）</h3><p class="mut" style="margin:0 4px 10px">金額以 IC 卡紀錄／收據為準。</p><div class="thumbs">${rt.map(card).join('')}</div>`:''}`; })()
      : (JOBS.length ? '' : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>')}`;
@@ -499,14 +499,14 @@ function makeThumb(file){
 
 /* ---- 上傳佇列：每個檔案一張卡，顯示狀態與秒數；同時處理 5 個 ---- */
 let JOBS = [], JOB_TOTAL = 0, JOB_TIMER = null;
-const JOB_LABEL = {wait:'等待中', prep:'壓縮照片', up:'上傳＋AI 讀取中', err:'失敗'};
+const JOB_LABEL = {wait:'等待中', prep:'壓縮照片', up:'上傳中', read:'AI 讀取中', err:'上傳失敗'};
 function pendCard(j){
   const sec = Math.round((Date.now() - j.t0) / 1000);
   return `<div class="thumb pend ${j.state==='err'?'err':''}" ${j.state==='err'?`data-retry="${JOBS.indexOf(j)}" style="cursor:pointer"`:''}>${j.thumb?`<div class="pv"><img src="${j.thumb}" alt=""></div>`:''}<div class="ty" style="display:flex;gap:8px;align-items:center">${j.state==='err'?'⚠️':j.state==='wait'?'⏳':'<span class="spin"></span>'} ${JOB_LABEL[j.state]}</div>
     <div class="mut" style="word-break:break-all">${esc(j.name)}</div><div class="mut">${j.state==='err'?esc(j.err):j.state==='wait'?'':sec+' 秒'}</div></div>`;
 }
-const jobsDone = () => JOB_TOTAL - JOBS.filter(j => j.state!=='err').length;
-function jobsMsg(){ const run = JOBS.filter(j => j.state==='up'||j.state==='prep').length; return `處理中 ${jobsDone()}/${JOB_TOTAL}・同時 ${run} 個（同時 3 個，AI 讀完會自動出現在下面）`; }
+const jobsDone = () => JOB_TOTAL - JOBS.filter(j => j.state!=='err').length;   // read 也算在跑
+function jobsMsg(){ const run = JOBS.filter(j => ['up','prep','read'].includes(j.state)).length; return `處理中 ${jobsDone()}/${JOB_TOTAL}・同時 ${run} 個（同時 3 個，AI 讀完會自動出現在下面）`; }
 function jobsPct(){ return JOB_TOTAL ? Math.round(jobsDone()/JOB_TOTAL*100) : 0; }
 function jobsTick(){   // 每秒只更新秒數，不重畫整頁
   if (!$('#pend')) return;
@@ -521,10 +521,19 @@ function jobsRefresh(){
 function errText(e){
   const m = String((e && (e.message || e)) || '').trim();
   if (!m) return '沒有收到伺服器回應（可能網路中斷或逾時），點這張卡重試';
+  if (m === '待讀取') return '檔案已存好，AI 還沒讀到（網路斷線），重新打開案件或按上面的「重新讀取」會自動補讀';
   if (/Load failed|Failed to fetch|NetworkError|network/i.test(m)) return '網路中斷或連線逾時（' + m + '），點這張卡重試';
   if (/did not match the expected pattern|Unexpected token|JSON/i.test(m)) return '伺服器處理太久或出錯，沒有回傳結果（' + m + '），點這張卡重試';
   if (/429|quota|RESOURCE_EXHAUSTED/i.test(m)) return 'Gemini 免費額度暫時用完，稍後再點這張卡重試（' + m.slice(0, 60) + '）';
   return m + '（點這張卡重試）';
+}
+// 網路斷掉自動重試（最多 3 次）
+async function callRetry(action, payload, tries = 3){
+  for (let i = 1; ; i++) {
+    try { return await call(action, payload); }
+    catch(e){ const m = String(e && e.message || e); if (i >= tries || !/Load failed|Failed to fetch|NetworkError|network|did not match|Unexpected token|^$/i.test(m)) throw e;
+      await new Promise(r => setTimeout(r, 2000 * i)); }
+  }
 }
 async function uploadFiles(list){
   if (!list.length) return;
@@ -542,17 +551,24 @@ async function uploadFiles(list){
         j.thumb = await makeThumb(j.file); jobsRefresh();
         const {data, mime} = await toB64(j.file);
         j.state = 'up'; jobsRefresh();
-        const r = await call('upload', {id:tripId, name:j.name, mime, data, thumb:j.thumb, kind:TRIP.kind});
-        if (TRIP && TRIP.id === tripId) {
-          if (!TRIP.files.some(f => f.fid===r.file.fid)) TRIP.files.push(r.file);
-          applyAI(r.file);
+        // 第 1 段：先把檔案存進 Drive（存好就不會不見）
+        const r = await callRetry('upload', {id:tripId, name:j.name, mime, data, thumb:j.thumb, kind:TRIP.kind, noAI:true});
+        if (TRIP && TRIP.id === tripId && !TRIP.files.some(f => f.fid===r.file.fid)) TRIP.files.push(r.file);
+        // 第 2 段：AI 讀取（失敗也沒關係，檔案已經在，之後會自動再讀）
+        let file = r.file;
+        if (file.aiError === '待讀取') {
+          j.state = 'read'; jobsRefresh();
+          try { const r2 = await callRetry('reread', {id:tripId, fid:file.fid, kind:TRIP.kind}, 2); file = r2.file || file;
+            if (TRIP && TRIP.id === tripId) { const i = TRIP.files.findIndex(f => f.fid === file.fid); if (i >= 0) TRIP.files[i] = file; } }
+          catch(e){ if (TRIP && TRIP.id === tripId) { const f = TRIP.files.find(f => f.fid === file.fid); if (f) f.aiError = '待讀取'; } }
         }
+        if (TRIP && TRIP.id === tripId && file.ai) applyAI(file);
         JOBS.splice(JOBS.indexOf(j), 1);
       } catch(e){ j.state = 'err'; j.err = errText(e); }
       jobsRefresh();
     }
   };
-  if (JOBS.filter(j => j.state==='up'||j.state==='prep').length === 0) {
+  if (JOBS.filter(j => ['up','prep','read'].includes(j.state)).length === 0) {
     await Promise.all([worker(), worker(), worker()]);
     const errs = JOBS.filter(j => j.state==='err');
     if (TRIP && TRIP.id === tripId) { fixUber(); await saveNow().catch(e => toast(e.message)); tidyTrip(); }
@@ -826,6 +842,8 @@ function dropEmptyShells(){
   return n0 - TRIP.items.length;
 }
 async function tidyTrip(){
+  { const wait = TRIP.files.filter(f => f.aiError === '待讀取').map(f => f.fid);
+    if (wait.length && !JOBS.some(j => j.state !== 'err')) { await rereadFiles(wait); } }
   { let d = 0; TRIP.items.forEach(it => { const u = [...new Set(it.fids||[])]; if (u.length !== (it.fids||[]).length) { it.fids = u; d++; } }); if (d) await saveNow().catch(()=>{}); }
   { const e = dropEmptyShells(); if (e) { await saveNow().catch(()=>{}); render(); toast(`已刪除 ${e} 筆沒有附檔的重複明細`, 4000); } }
   if (fixYears()) { await saveNow().catch(()=>{}); render(); }

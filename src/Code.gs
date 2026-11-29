@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-29b';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-29c';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -237,7 +237,8 @@ function upload_(p) {
   const file = folder.createFile(blob);
   file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   let ai = null, aiError = null;
-  try { ai = readDoc_(p.data, p.mime, p.kind); } catch (err) { aiError = String(err.message || err); }
+  if (p.noAI) aiError = '待讀取';   // 先存檔、AI 另外讀（連線短，不容易斷）
+  else { try { ai = readDoc_(p.data, p.mime, p.kind); } catch (err) { aiError = String(err.message || err); } }
   let md5 = ''; try { md5 = Drive.Files.get(file.getId(), { fields: 'md5Checksum' }).md5Checksum || ''; } catch (e) {}   // 同一個檔案傳兩次 → 指紋一樣
   const thumb = (p.thumb && p.thumb.length < 60000) ? p.thumb : '';   // 小縮圖（約 10KB）給畫面顯示
   const rec = { fid: file.getId(), name: p.name, mime: p.mime, url: file.getUrl(), at: new Date().toISOString(), md5: md5, thumb: thumb, ai: ai, aiError: aiError };
