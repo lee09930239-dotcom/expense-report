@@ -112,7 +112,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-29j';
+const APP_VER = '2026-11-29k';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -336,7 +336,7 @@ function checks(){
   }
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
   files.forEach(f => { const d = (f.ai||{}).doc_type === 'route_search' ? null : (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
-  files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：到收據頁點開它，在「對應哪一筆明細」選計程車那筆']); });
+  files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !+f.ai.amount && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：到收據頁點開它，在「對應哪一筆明細」選計程車那筆']); });
   for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
     const x = t.items[i], y = t.items[j];
     if (x.date === y.date && x.category === y.category && x.subcategory === y.subcategory && !/タクシー|taxi/i.test(x.subcategory+y.subcategory) && nameNear(x.vendor||x.desc, y.vendor||y.desc) && (x.vendor||x.desc) && (y.vendor||y.desc))
@@ -639,7 +639,7 @@ function applyAI(file){
     const txt = it => (it.from||'') + (it.to||'') + (it.desc||'');
     const t = taxis.find(it => (a.to && txt(it).includes(String(a.to).slice(0,2))) || (a.from && txt(it).includes(String(a.from).slice(0,2)))) || (taxis.length === 1 ? taxis[0] : null);
     if (t) { t.fids.push(file.fid); if (a.distance_km && !t.km) t.km = a.distance_km; return; }
-    if (!railRoute) return;   // 計程車地圖對不到就先不開新明細，到收據頁手動指定
+    return;   // 路線／地圖不自己開明細：等 IC 紀錄或收據開了那一筆，再自動配進去
   }
   if (a.doc_type === 'ic_record') {
     const noIc = it => !(it.fids||[]).some(x => typeOf(x) === 'ic_record');
@@ -661,6 +661,8 @@ function applyAI(file){
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
       amount:a.doc_type==='route_search'?'':a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
     setActualYen(items[items.length-1], a.amount_jpy);
+    { const ni = items[items.length-1], used = new Set(items.flatMap(it => it.fids||[]));
+      if (ni.from && ni.to) TRIP.files.forEach(f => { const r = f.ai||{}; if (r.doc_type === 'route_search' && !used.has(f.fid) && normSt(r.from) === normSt(ni.from) && normSt(r.to) === normSt(ni.to)) { ni.fids.push(f.fid); if (!ni.km && r.distance_km) ni.km = r.distance_km; } }); }
     if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||a.invoice_no||'', project:CFG.project||''});
   }
 }
@@ -871,7 +873,13 @@ function adoptOrphans(){
     if (TRIP.items.length !== before || TRIP.items.some(it => (it.fids||[]).includes(f.fid))) n++; });
   return n;
 }
+function dropRouteOnly(){
+  const typeOf = fid => ((TRIP.files.find(f=>f.fid===fid)||{}).ai||{}).doc_type, n0 = TRIP.items.length;
+  TRIP.items = TRIP.items.filter(it => !(it._fromAI && !+it.amount && (it.fids||[]).length && it.fids.every(x => typeOf(x) === 'route_search')));
+  return n0 - TRIP.items.length;
+}
 async function tidyTrip(){
+  if (dropRouteOnly()) { await saveNow().catch(()=>{}); render(); }
   { const o = adoptOrphans(); if (o) { await saveNow().catch(()=>{}); render(); toast(`已把 ${o} 張沒對應的收據配進明細`, 3500); } }
   TRIP.files.filter(f => f.aiError === '待讀取').forEach(f => aiEnqueue(f.fid));
   { let d = 0; TRIP.items.forEach(it => { const u = [...new Set(it.fids||[])]; if (u.length !== (it.fids||[]).length) { it.fids = u; d++; } }); if (d) await saveNow().catch(()=>{}); }
