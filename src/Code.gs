@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30d';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30e';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -61,6 +61,7 @@ function api(action, payload, code) {
       case 'deleteTrips': return deleteTrips_(payload);
       case 'reread':     return reread_(payload);
       case 'rate':       return rate_(payload);
+      case 'splitTrip':  return splitTrip_(payload);
       case 'editSheet':  return editSheet_(payload);
       case 'uploadSheet': return uploadSheet_(payload);
       case 'resetSheet': return resetSheet_(payload);
@@ -297,6 +298,38 @@ function deleteFile_(p) {
 }
 
 // 刪除出差案件（整個資料夾移到 Drive 垃圾桶）
+// 拆單：把勾選的明細（連同它們的收據／地圖）搬到一個新案件
+function splitTrip_(p) {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const src = loadTrip_(p.id), pick = new Set((p.idx || []).map(Number));
+    const items = src.items || [], move = items.filter((_, i) => pick.has(i)), stay = items.filter((_, i) => !pick.has(i));
+    if (!move.length) throw new Error('沒有勾選明細');
+    if (!stay.length) throw new Error('全部都搬走的話，直接改這張單的名稱就好');
+    const id = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd-HHmmss');
+    const name = String(p.name || (src.name + '（2）')).trim();
+    const fo = root_().createFolder('trip_' + id); fo.setDescription(name);
+    const moveF = new Set(move.flatMap(it => it.fids || [])), stayF = new Set(stay.flatMap(it => it.fids || []));
+    const files = [], remap = {};
+    (src.files || []).forEach(f => {
+      if (!moveF.has(f.fid)) return;
+      if (stayF.has(f.fid)) {   // 兩邊都有用到的檔案：複製一份過去
+        const c = DriveApp.getFileById(f.fid).makeCopy(f.name, fo); c.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+        const rec = Object.assign({}, f, { fid: c.getId(), url: c.getUrl() }); remap[f.fid] = rec.fid; files.push(rec);
+      } else { DriveApp.getFileById(f.fid).moveTo(fo); files.push(f); }
+    });
+    move.forEach(it => it.fids = (it.fids || []).map(x => remap[x] || x));
+    const kDates = new Set(move.filter(it => it.category === '交際費').map(it => it.date));
+    const kosaiMove = (src.kosai || []).filter(k => kDates.has(k.date)), kosaiStay = (src.kosai || []).filter(k => !kDates.has(k.date));
+    const dst = { id: id, name: name, kind: src.kind, start: src.start, end: src.end, dest: src.dest, purpose: src.purpose, person: src.person, dept: src.dept,
+      hasKosai: !!kosaiMove.length || move.some(it => it.category === '交際費'), items: move, kosai: kosaiMove, files: files, status: '', sheetOverride: {}, splitFrom: src.id, updated: new Date().toISOString() };
+    fo.createFile('trip.json', JSON.stringify(dst), MimeType.PLAIN_TEXT);
+    src.items = stay; src.kosai = kosaiStay; src.files = (src.files || []).filter(f => !moveF.has(f.fid) || stayF.has(f.fid));
+    src.sheetOverride = {};   // 明細變了，手動改過的表不再適用 → 回到自動
+    src.updated = new Date().toISOString(); writeTrip_(src);
+    return { ok: true, trip: src, newId: id, newName: name, moved: move.length, movedFiles: files.length };
+  } finally { lock.releaseLock(); }
+}
 function deleteTrips_(p) {
   const n = (p.ids || []).filter(id => { try { tripFolder_(id).setTrashed(true); return true; } catch (e) { return false; } }).length;
   return { ok: true, deleted: n };

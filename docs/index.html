@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30g';
+const APP_VER = '2026-11-30h';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -956,17 +956,39 @@ function yahooUrl(it){
   const [y,m,d] = (it.date||'').split('-');
   return `https://transit.yahoo.co.jp/search/result?from=${encodeURIComponent(it.from)}&to=${encodeURIComponent(it.to)}&y=${y||''}&m=${m||''}&d=${d||''}&hh=09&m1=0&m2=0&type=1&ticket=ic`;
 }
+function splitBar(c){
+  let b = $('#selbar'); if (!b) { b = document.createElement('div'); b.id = 'selbar'; b.className = 'selbar'; document.body.appendChild(b); }
+  const n = SEL.ids.size;
+  b.innerHTML = `<span class="c">已選 ${n} 筆</span><button class="btn pri" id="spGo" ${n?'':'disabled'}>移到新的一張單</button><button class="btn" id="spX">取消</button>`;
+  $('#fab').classList.add('hide');
+  $('#spX').onclick = () => { selEnd(); rItems(c); };
+  $('#spGo').onclick = async () => {
+    const name = window.prompt(`新的一張單叫什麼名字？（${n} 筆明細和它們的收據會搬過去）`, TRIP.name + '（2）'); if (name == null) return;
+    const idx = [...SEL.ids], btn = $('#spGo'); btn.disabled = true; btn.textContent = '搬移中…';
+    try {
+      await saveNow();
+      const r = await callRetry('splitTrip', {id:TRIP.id, idx, name}, 2);
+      selEnd(); TRIP = r.trip; TRIP.items ||= []; TRIP.kosai ||= []; TRIP.files ||= []; viewTrip();
+      openSheet(`<h2>✂️ 拆單完成</h2><p>已把 ${r.moved} 筆明細、${r.movedFiles} 個檔案搬到「${esc(r.newName)}」。</p><p class="mut">出差單（104）、BPM 需求單留在原本這張；新單需要的話請在新單上傳。手動改過的明細表已還原成自動。</p><div class="row"><button class="btn" id="spStay">留在這張</button><button class="btn pri" id="spOpen">打開新的那張</button></div>`, () => {
+        $('#spStay').onclick = closeSheet; $('#spOpen').onclick = () => { closeSheet(); TAB = 'items'; openTrip(r.newId); }; });
+    } catch(e){ btn.disabled = false; btn.textContent = '移到新的一張單'; toast('拆單失敗：' + e.message, 5000); }
+  };
+}
 function rItems(c){
-  const it = TRIP.items;
-  $('#app').innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="mut">合計</div><div class="big">${yen(c.total)}</div></div><div class="mut" style="text-align:right">${it.length}/17 列<br>${c.km.toFixed(1)} km</div></div>
+  const it = TRIP.items, sp = SEL && SEL.kind === 'split';
+  $('#app').innerHTML = `${LOCKED()||!it.length?'':`<div class="tools"><button class="btn" id="split" style="min-height:36px;padding:6px 12px">${sp?'取消拆單':'✂️ 拆單'}</button></div>`}
+   ${sp?'<div class="card" style="background:#fffbea">✂️ 勾選要搬到「新的一張單」的明細（收據、地圖會一起搬過去）</div>':''}
+   <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="mut">合計</div><div class="big">${yen(c.total)}</div></div><div class="mut" style="text-align:right">${it.length}/17 列<br>${c.km.toFixed(1)} km</div></div>
    <div class="grid">${it.map((x,i) => { const n = (x.fids||[]).length;
-     return `<div class="card item" data-i="${i}"><div class="ic">${CAT_IC[x.category]||'🧾'}</div>
-      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date)||'--/--')} <b style="color:var(--ink)">${esc(itemTime(x)||'--:--')}</b>${x.uber?' <span class="pill" style="background:#111;color:#fff">Uber 7.84%</span>':''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
+     return `<div class="card item ${sp&&SEL.ids.has(i)?'picked':''}" data-i="${i}">${sp?`<span class="ck">${SEL.ids.has(i)?'✓':''}</span>`:''}<div class="ic">${CAT_IC[x.category]||'🧾'}</div>
+      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date)||'--/--')} <b style="color:var(--ink)">${esc(itemTime(x)||'--:--')}</b>${x.uber?` <span class="pill" style="background:#111;color:#fff">Uber ${/10後/.test(x.subcategory||'')?'6.8%':'7.84%'}</span>`:''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
       <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:(x.category==='交通費'?'<span class="pill" style="opacity:.6">-- km</span>':'')}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
       <div class="a">${x.currency&&x.currency!=='JPY'&&!x.rate?'<span class="mut" style="font-size:13px">匯率抓取中</span>':yen(jpy(x))}</div></div>`; }).join('')}</div>
    ${it.length?'':'<div class="card empty">還沒有明細<br>上傳收據會自動產生，也可以手動新增</div>'}
    <button class="btn w" id="add">＋ 手動新增一筆</button>`;
-  $$('.item').forEach(el => el.onclick = () => itemSheet(+el.dataset.i));
+  $$('.item').forEach(el => el.onclick = () => { const i = +el.dataset.i; if (!sp) return itemSheet(i); SEL.ids.has(i) ? SEL.ids.delete(i) : SEL.ids.add(i); rItems(c); });
+  if ($('#split')) $('#split').onclick = () => { if (sp) selEnd(); else selStart('split'); rItems(c); };
+  if (sp) splitBar(c); else { const b = $('#selbar'); if (b) b.remove(); }
   $('#add').onclick = () => { TRIP.items.push({category:'交通費', subcategory:'電車', date:TRIP.start, currency:'JPY', fids:[]}); itemSheet(TRIP.items.length-1, true); };
 }
 // 明細的時間：自己有就用，沒有就拿附檔 AI 讀到的乘車／開票時間
