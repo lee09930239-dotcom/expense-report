@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30j';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30k';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -377,7 +377,7 @@ ${allSub}
 - Uber 叫車（國內外都一樣）→ category=交通費、subcategory 依搭乘日：2026/09 以前 タクシー(インボイス非対応2026/09以前)、2026/10 以後 タクシー(インボイス非対応2026/10後)，vendor 填 Uber，distance_km 填收據上的公里數。
 - PASMO/Suica 等 IC 卡扣款畫面 → ic_record；Yahoo!路線情報、Google 地圖等路線／地圖截圖 → route_search（填 from/to/distance_km/amount）。
 - route_search 的 subcategory：Yahoo!路線（電車・地下鐵・新幹線，有運賃）填對應的鐵道細目（地下鉄／電車／新幹線…）；Google 地圖開車路線（沒有運賃）填 タクシー 系列。
-- ICAO Carbon Emissions Calculator（icec.icao.int）的計算結果截圖 → doc_type=route_search、category=交通費、subcategory=飛行機(国際便)，from/to 填出發／到達機場（例：TPE、FUK），distance_km 填距離，co2_kg 填 CO2，amount=null。
+- ICAO Carbon Emissions Calculator（icec.icao.int）的計算結果截圖 → doc_type=route_search、category=交通費、subcategory=飛行機(国際便)，from/to 填 Summary 最上面的出發／到達機場（例：FUK、TPE），distance_km 填整趟距離（Round Trip＝各段 Distance 加總，例如 1,300 KM×2＝2600），co2_kg 填 Summary 的「Total passengers’ CO₂/journey」（整趟，不是每段 per leg），description 寫「ICAO 燃油計算 FUK⇄TPE 來回」之類，amount=null。截圖或列印成 PDF 都一樣。
 - route_search 的 date：填頁面上的「出發日／乘車日」。頁首或頁尾的列印日期、網址列時間不是乘車日；看不出乘車日就填 null。
 - 讀不到的欄位填 null，不要猜。`;
   const body = {
