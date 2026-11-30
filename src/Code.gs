@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30k';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-01a';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -54,7 +54,7 @@ function api(action, payload, code) {
       case 'setPref':    if (payload.project != null) props.setProperty('PREF_PROJECT', String(payload.project).slice(0, 40)); return { ok: true };
       case 'listTrips':  return { ok: true, trips: listTrips_() };
       case 'getTrip':    return { ok: true, trip: loadTrip_(payload.id) };
-      case 'saveTrip':   return { ok: true, trip: saveTrip_(payload.trip) };
+      case 'saveTrip':   return { ok: true, trip: lite_(saveTrip_(payload.trip)) };
       case 'upload':     return upload_(payload);
       case 'deleteFile': return deleteFile_({ id: payload.id, fids: [payload.fid] });
       case 'deleteFiles': return deleteFile_(payload);
@@ -192,10 +192,21 @@ function delRoute_(p) {
 }
 
 function tripFolder_(id) {
+  // 資料夾 ID 記在快取（6 小時）：不用每次都在 Drive 裡用名字搜尋（每次省約 0.5～1 秒）
+  const cache = CacheService.getScriptCache(), ck = 'TF_' + id, hit = cache.get(ck);
+  if (hit) { try { const f = DriveApp.getFolderById(hit); if (!f.isTrashed()) return f; } catch (e) {} cache.remove(ck); }
   const it = root_().getFoldersByName('trip_' + id);
   if (!it.hasNext()) throw new Error('找不到案件 ' + id);
-  return it.next();
+  const fo = it.next(); cache.put(ck, fo.getId(), 21600);
+  return fo;
 }
+// 回給手機的案件：拿掉檔案縮圖（縮圖手機已經有，或之後再抓），一次少傳幾百 KB
+function lite_(trip) {
+  return Object.assign({}, trip, { files: (trip.files || []).map(f => { if (!f.thumb) return f; const g = Object.assign({}, f); delete g.thumb; return g; }) });
+}
+// 一覽用的摘要（名稱／日期／狀態），存在指令碼屬性：開一覽不用再打開每一個 trip.json
+const SUM_KEYS = ['id', 'name', 'kind', 'start', 'end', 'updated', 'status'];
+function putSum_(t) { const o = {}; SUM_KEYS.forEach(k => o[k] = t[k] == null ? '' : t[k]); PropertiesService.getScriptProperties().setProperty('TS_' + t.id, JSON.stringify(o)); return o; }
 function loadTrip_(id) {
   const f = tripFolder_(id).getFilesByName('trip.json');
   return JSON.parse(f.next().getBlob().getDataAsString('UTF-8'));
@@ -205,17 +216,24 @@ function writeTrip_(trip) {
   const it = folder.getFilesByName('trip.json');
   const json = JSON.stringify(trip);
   if (it.hasNext()) it.next().setContent(json); else folder.createFile('trip.json', json, MimeType.PLAIN_TEXT);
+  try { putSum_(trip); } catch (e) {}
 }
 function listTrips_() {
-  const out = [], it = root_().getFolders();
+  // 先列資料夾名稱（很快），摘要從指令碼屬性拿；沒有摘要的舊案件才打開 trip.json 讀一次並記下來
+  const props = PropertiesService.getScriptProperties(), all = props.getProperties(), out = [], it = root_().getFolders(), alive = {};
   while (it.hasNext()) {
-    const fo = it.next();
-    if (fo.getName().indexOf('trip_') !== 0) continue;
-    const f = fo.getFilesByName('trip.json');
-    if (!f.hasNext()) continue;
-    const t = JSON.parse(f.next().getBlob().getDataAsString('UTF-8'));
-    out.push({ id: t.id, name: t.name, kind: t.kind, start: t.start, end: t.end, updated: t.updated, status: t.status || '' });
+    const fo = it.next(), nm = fo.getName();
+    if (nm.indexOf('trip_') !== 0) continue;
+    const id = nm.slice(5); alive['TS_' + id] = 1;
+    let s = null; try { s = all['TS_' + id] ? JSON.parse(all['TS_' + id]) : null; } catch (e) {}
+    if (!s) {
+      const f = fo.getFilesByName('trip.json');
+      if (!f.hasNext()) continue;
+      s = putSum_(JSON.parse(f.next().getBlob().getDataAsString('UTF-8')));
+    }
+    out.push(s);
   }
+  Object.keys(all).forEach(k => { if (/^TS_/.test(k) && !alive[k]) props.deleteProperty(k); });   // 已刪除的案件
   return out.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
 }
 function saveTrip_(trip) {
@@ -256,7 +274,7 @@ function upload_(p) {
     trip.files = trip.files || []; trip.files.push(rec);
     trip.updated = new Date().toISOString();
     writeTrip_(trip);
-    return { ok: true, file: rec, trip: trip };
+    return { ok: true, file: rec, trip: lite_(trip) };
   } finally { lock.releaseLock(); }
 }
 function reread_(p) {
@@ -273,7 +291,7 @@ function reread_(p) {
       else { f.ai = ai; f.aiError = aiError; }
     }
     writeTrip_(trip);
-    return { ok: true, file: f, trip: trip };
+    return { ok: true, file: f, trip: lite_(trip) };
   } finally { lock.releaseLock(); }
 }
 
@@ -295,7 +313,7 @@ function deleteFile_(p) {
     (trip.items || []).forEach(it => { it.fids = (it.fids || []).filter(x => del.indexOf(x) < 0); });
     del.forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} });
     writeTrip_(trip);
-    return { ok: true, trip: trip };
+    return { ok: true, trip: lite_(trip) };
   } finally { lock.releaseLock(); }
 }
 
