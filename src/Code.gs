@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30b';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30c';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -530,6 +530,7 @@ function buildMeisai_(id) {
   const old = tripFolder_(id).getFilesByName(name); while (old.hasNext()) old.next().setTrashed(true);   // 舊的試算表版本丟垃圾桶
   const copy = DriveApp.getFileById(tpl).makeCopy(name, tripFolder_(id));
   const ss = SpreadsheetApp.openById(copy.getId());
+  ss.setSpreadsheetTimeZone(Session.getScriptTimeZone());
   const sh = ss.getSheets()[0];
   const sample = ss.getSheetByName('出張旅費明細表 出差報銷明細表 (見本)');
   if (sample) ss.deleteSheet(sample);
@@ -592,6 +593,7 @@ function buildKosai_(id) {
   const old = tripFolder_(id).getFilesByName(name); while (old.hasNext()) old.next().setTrashed(true);
   const copy = DriveApp.getFileById(tpl).makeCopy(name, tripFolder_(id));
   const ss = SpreadsheetApp.openById(copy.getId());
+  ss.setSpreadsheetTimeZone(Session.getScriptTimeZone());
   const sh = ss.getSheets()[0];
   sh.getRange('A2').setValue('部    門：' + (trip.dept || ''));
   sh.getRange('D2').setValue('申請者：' + (trip.person || ''));
@@ -617,4 +619,5 @@ function exportXlsx_(sheetFile, name) {
 }
 
 function fmt_(s) { return s ? s.replace(/-/g, '/') : ''; }
-function toDate_(s) { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+// 中午 12 點：試算表和程式的時區不同時（例如台北 vs 東京），日期也不會往前跳一天
+function toDate_(s) { const p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12, 0, 0); }
