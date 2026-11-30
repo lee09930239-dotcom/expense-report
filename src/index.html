@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30h';
+const APP_VER = '2026-11-30i';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1303,9 +1303,12 @@ async function buildSubsidyPdf(log, pick, T = TRIP){
   const files = T.files.filter(f => pick.has(f.fid)), pages = [], dt = f => (f.ai||{}).doc_type || f.hint;
   const rank = f => ({trip_form:0, hotel_flight_request:1, flight_ticket:2})[dt(f)] ?? 3;
   files.sort((a, b) => rank(a) - rank(b) || ((a.ai||{}).date||'').localeCompare((b.ai||{}).date||''));
-  for (const f of files) { log(`${fileLabel(f)}`);
-    const r = await callRetry('getFile', {id:T.id, fid:f.fid});
-    const cs = /pdf/i.test(r.mime) ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)];
+  const got = {}; { const q = files.slice(); let done = 0;
+    const w = async () => { for (let f; (f = q.shift());) { const r = await callRetry('getFile', {id:T.id, fid:f.fid, small:true});
+      got[f.fid] = /pdf/i.test(r.mime) ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)]; log(`下載檔案 ${++done}/${files.length}…`); } };
+    await Promise.all([w(), w(), w(), w()]); }
+  for (const f of files) {
+    const cs = got[f.fid];
     const title = ({trip_form:'出張申請書（104）', hotel_flight_request:'海外航空券・ホテル手配申請書', flight_ticket:'航空券'})[dt(f)] || (DOC[dt(f)]||['','添付'])[1];
     for (const c of cs) { const pg = newPage(); header(pg, title, `${(f.ai||{}).date||''}　${(f.ai||{}).vendor||''}`); fitDraw(pg, c, 60, 180, pg.c.width-120, pg.c.height-260); pages.push(pg); } }
   if (!pages.length) throw new Error('沒有勾選任何檔案');
@@ -1318,27 +1321,22 @@ async function buildSubsidyPdf(log, pick, T = TRIP){
 }
 async function buildSubmitPdf(log, pick, T = TRIP){
   await loadPdfLibs();
-  const need = T.files.filter(f => !/pdf/i.test(f.mime||'') && !f.aiError && f.ai && !('box' in f.ai));
-  if (need.length) {
-    let done = 0; log(`舊照片補做裁切資料 0/${need.length}…`);
-    const q = need.slice(), w = async () => { for (let f; (f = q.shift());) {
-      try { const r = await callRetry('reread', {id:T.id, fid:f.fid, kind:T.kind}); const n = r.trip.files.find(x => x.fid === f.fid);
-        if (n && n.ai) f.ai = Object.assign({}, f.ai, {box:n.ai.box, rotate:n.ai.rotate, is_photo:n.ai.is_photo}); } catch(e){}
-      log(`舊照片補做裁切資料 ${++done}/${need.length}…`); } };
-    await Promise.all([w(), w()]); if (TRIP === T) await saveNow().catch(()=>{});
-  }
   const pages = [], files = pick ? T.files.filter(f => pick.has(f.fid)) : T.files, used = new Set();
   const fileById = id => files.find(f => f.fid === id);
   const cache = {};
-  const canv = async f => {
-    if (cache[f.fid]) return cache[f.fid];
-    const r = await callRetry('getFile', {id:T.id, fid:f.fid});
-    const isPdf = /pdf/i.test(r.mime);
-    return cache[f.fid] = isPdf ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)];
-  };
+  const load = async f => { const r = await callRetry('getFile', {id:T.id, fid:f.fid, small:true});
+    return /pdf/i.test(r.mime) ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)]; };
+  const canv = f => cache[f.fid] || (cache[f.fid] = load(f));
+  // 先同時開跑：伺服器產生明細表／内訳書 PDF，和所有檔案的下載（4 條並行）
+  const meisaiP = (!pick || pick.has('x:meisai')) ? callRetry('exportMeisaiPdf', {id:T.id}) : null;
+  const kosaiP = (T.hasKosai && (T.kosai||[]).length && (!pick || pick.has('x:kosai'))) ? callRetry('exportKosaiPdf', {id:T.id}) : null;
+  if (meisaiP) meisaiP.catch(() => {}); if (kosaiP) kosaiP.catch(() => {});
+  { const q = files.filter(f => !f.aiError || pick).slice(); let done = 0; const tot = q.length;
+    const w = async () => { for (let f; (f = q.shift());) { try { await canv(f); } catch(e){ delete cache[f.fid]; } log(`下載檔案 ${++done}/${tot}…`); } };
+    await Promise.all([w(), w(), w(), w()]); }
   // 1. 明細表
-  if (!pick || pick.has('x:meisai')) { log('明細表轉 PDF…');
-  const m = await callRetry('exportMeisaiPdf', {id:T.id});
+  if (meisaiP) { log('明細表轉 PDF…');
+  const m = await meisaiP;
   for (const c of await pdfToCanvases(b64ToBytes(m.data), 4.4)) { const pg = newPage('l', 2); fitDraw(pg, c, 80, 80, pg.c.width-160, pg.c.height-160, false); pages.push(pg); } }
   // 2. 104 出差單（依日期），3. 國外：機票飯店需求單・機票
   const byType = t => files.filter(f => (f.ai||{}).doc_type === t).sort((a,b) => ((a.ai||{}).date||'').localeCompare((b.ai||{}).date||''));
@@ -1352,9 +1350,9 @@ async function buildSubmitPdf(log, pick, T = TRIP){
   const order = {route_search:0, flight_ticket:1, receipt:2, hotel:3, ic_record:4, other:5};
   const isK = it => it.category === '交際費';
   const seq = [...T.items.map((it, i) => [it, i]).filter(([it]) => isK(it)), ...T.items.map((it, i) => [it, i]).filter(([it]) => !isK(it))];
-  if (T.hasKosai && (T.kosai||[]).length && (!pick || pick.has('x:kosai'))) {
+  if (kosaiP) {
     log('交際費内訳書轉 PDF…');
-    const k = await callRetry('exportKosaiPdf', {id:T.id});
+    const k = await kosaiP;
     for (const c of await pdfToCanvases(b64ToBytes(k.data), 4.4)) { const pg = newPage('l', 2); fitDraw(pg, c, 80, 80, pg.c.width-160, pg.c.height-160, false); pages.push(pg); }
   }
   for (const [it, i] of seq){

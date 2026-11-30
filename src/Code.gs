@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30e';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30f';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -553,7 +553,11 @@ function exportMeisaiPdf_(id) {
 function getFile_(p) {
   const trip = loadTrip_(p.id);
   if (!(trip.files || []).some(f => f.fid === p.fid)) throw new Error('檔案不屬於這個案件');
-  const blob = DriveApp.getFileById(p.fid).getBlob();
+  const file = DriveApp.getFileById(p.fid), mime = file.getMimeType() || '';
+  if (p.small && /^image\//.test(mime) && file.getSize() > 900000) {
+    const t = driveThumb_(p.fid, 2200); if (t) return { ok: true, data: Utilities.base64Encode(t.getBytes()), mime: 'image/jpeg' };
+  }
+  const blob = file.getBlob();
   if (/hei[cf]/i.test(blob.getContentType() + (blob.getName() || ''))) {
     const t = driveThumb_(p.fid, 2200); if (t) return { ok: true, data: Utilities.base64Encode(t.getBytes()), mime: 'image/jpeg' };
   }
