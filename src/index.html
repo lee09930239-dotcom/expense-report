@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30n';
+const APP_VER = '2026-11-30o';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -685,7 +685,11 @@ function applyAI(file){
     if (railRoute) { if (!a.amount) return; }
     if (/飛行機/.test(a.subcategory||'') || a.co2_kg) {   // ICAO 燃油計算 → 還沒有計算的機票（起訖機場有對到的優先，否則只有一筆就配它）
       const fl = items.filter(it => /飛行機/.test(it.subcategory||'') && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
-      const t = fl.find(it => a.from && a.to && ((it.desc||'') + (it.from||'') + (it.to||'')).toUpperCase().includes(String(a.from).toUpperCase())) || (fl.length === 1 ? fl[0] : null);
+      const txt = it => [it.desc, it.from, it.to, it.vendor, ...(it.fids||[]).map(fid => { const x = (TRIP.files.find(f => f.fid === fid)||{}).ai||{}; return [x.from, x.to, x.description].join(' '); })].join(' ').toUpperCase();
+      const code = x => String(x||'').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+      const t = fl.find(it => code(a.from).length === 3 && code(a.to).length === 3 && txt(it).includes(code(a.from)) && txt(it).includes(code(a.to)))
+             || fl.find(it => code(a.from).length === 3 && txt(it).includes(code(a.from)))
+             || (fl.length === 1 ? fl[0] : null);
       if (t) { t.fids.push(file.fid); if (a.distance_km && !t.km) t.km = a.distance_km; }
       return;
     }
