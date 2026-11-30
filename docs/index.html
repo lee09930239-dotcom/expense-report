@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30e';
+const APP_VER = '2026-11-30f';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -822,10 +822,14 @@ function syncKosai(){
     if (!k.project && CFG.project) { k.project = CFG.project; ch++; } });
   return ch;
 }
-// Uber：財務說平台叫車用 7.84%（インボイス非対応 2026/09 以前那格），國內外同樣算法
-const UBER_SUB = 'タクシー(インボイス非対応2026/09以前)';
+// Uber：インボイス非対応，國內外同樣算法；依搭乘日：2026/09 以前 7.84%、2026/10 以後 6.8%（Josh 11/30 決定）
+const uberSub = it => (it.date || '') >= '2026-10-01' ? 'タクシー(インボイス非対応2026/10後)' : 'タクシー(インボイス非対応2026/09以前)';
+const UBER_OLD = ['タクシー(インボイス非対応2026/09以前)','タクシー(インボイス非対応2026/10後)'];
 const isUber = x => /uber/i.test([x.vendor, x.desc, ...(x.fids||[]).map(fid => { const f = TRIP.files.find(y => y.fid === fid); return f && f.ai ? (f.ai.vendor||'') + (f.ai.description||'') : ''; })].join(' '));
-function fixUber(){ let n = 0; TRIP.items.forEach(it => { if (!it.uberDone && isUber(it)) { it.category = '交通費'; it.subcategory = UBER_SUB; it.uber = true; it.uberDone = true; n++; } }); return n; }
+function fixUber(){ let n = 0; TRIP.items.forEach(it => {
+  if (!it.uberDone && isUber(it)) { it.category = '交通費'; it.subcategory = uberSub(it); it.uber = true; it.uberDone = 2; n++; }
+  else if (it.uber && it.uberDone !== 2 && UBER_OLD.includes(it.subcategory)) { const v = uberSub(it); if (v !== it.subcategory) { it.subcategory = v; n++; } it.uberDone = 2; }   // 舊版一律 09 以前 → 依日期改正一次
+}); return n; }
 // 完全重複的單據自動刪除：同一個檔案（指紋相同），或 AI 讀到的所有資訊都一樣（含時間或店名）
 // 一張單據的幾種「指紋」，任一個跟別張一樣就算同一張
 function dupFileKeys(f){
