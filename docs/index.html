@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30l';
+const APP_VER = '2026-11-30m';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -725,8 +725,19 @@ function applyAI(file){
 /* ----- 外幣明細自動抓匯率：照公司辦法用みずほ銀行 公示仲値（TTM），明細表換算成日圓 ----- */
 let RATE_BUSY = false;
 // 先問伺服器（台灣銀行），不行就由手機直接抓 open.er-api.com（免金鑰、可跨網域）
+// みずほ「参考相場」的幣別（台幣等）：CSV 沒有，從當天的公示仲値表 PDF 讀
+const MZ_REF = ['TWD','IDR','MYR','XPF','BRL','VND','EGP','RUB'];
+async function mizuhoRef(cur, date){
+  const r = await callRetry('mizuhoPdf', {date}, 2); await loadPdfLibs();
+  const doc = await window.pdfjsLib.getDocument({data: b64ToBytes(r.data)}).promise; let t = '';
+  for (let i = 1; i <= doc.numPages; i++) { const pg = await doc.getPage(i); t += (await pg.getTextContent()).items.map(x => x.str).join(' ') + ' '; }
+  const m = t.replace(/\s+/g, ' ').match(new RegExp(cur + '\\s*(\\(\\s*100\\s*\\))?[^0-9]{0,30}?(\\d+(?:\\.\\d+)?)\\s*円'));
+  if (!m) return null;
+  return {rate: Math.round(+m[2] / (m[1] ? 100 : 1) * 10000) / 10000, date: r.date, source: 'みずほ銀行 公示仲値表（参考相場）'};
+}
 async function getRate(cur, date){
   let why = '';
+  if (MZ_REF.includes(cur)) { try { const r = await mizuhoRef(cur, date); if (r) return r; why = 'みずほ PDF 裡找不到 ' + cur + '／'; } catch(e){ why = 'みずほ：' + e.message + '／'; } }
   try { const r = await call('rate', {from:cur, date}); if (r.rate) return r; why = r.error || ''; } catch(e){ why = e.message; }
   try { const j = await fetch('https://open.er-api.com/v6/latest/' + encodeURIComponent(cur)).then(r => r.json());
     if (j.rates && j.rates.JPY) return {rate: Math.round(j.rates.JPY*10000)/10000, date: (j.time_last_update_utc||'').slice(5,16), source:'open.er-api.com'}; why += '／備用：' + (j['error-type']||'無資料');

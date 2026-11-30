@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30h';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30i';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -61,6 +61,7 @@ function api(action, payload, code) {
       case 'deleteTrips': return deleteTrips_(payload);
       case 'reread':     return reread_(payload);
       case 'rate':       return rate_(payload);
+      case 'mizuhoPdf':  return mizuhoPdf_(payload);
       case 'splitTrip':  return splitTrip_(payload);
       case 'editSheet':  return editSheet_(payload);
       case 'uploadSheet': return uploadSheet_(payload);
@@ -507,6 +508,17 @@ function mizuhoRate_(cur, date) {
     if (best) return { ok: true, rate: round_(best.v / unit), date: best.k.slice(0, 4) + '/' + best.k.slice(4, 6) + '/' + best.k.slice(6), source: 'みずほ銀行 公示仲値(TTM)' };
   }
   return null;
+}
+// みずほ 公示仲値表 PDF（台幣等「参考相場」只在 PDF 裡，CSV 沒有）：該日沒有就往前找營業日
+function mizuhoPdf_(p) {
+  const tz = 'Asia/Tokyo'; let d = p.date ? new Date(p.date + 'T12:00:00+09:00') : new Date();
+  for (let i = 0; i < 10; i++) {
+    const ymd = Utilities.formatDate(d, tz, 'yyMMdd');
+    const res = UrlFetchApp.fetch('https://www.mizuhobank.co.jp/market/historical/backnumber_b/pdf/fx-quotation' + ymd + '.pdf', { muteHttpExceptions: true });
+    if (res.getResponseCode() === 200) { const b = res.getBlob(); if (/pdf/i.test(b.getContentType()) || b.getBytes().length > 20000) return { ok: true, data: Utilities.base64Encode(b.getBytes()), date: Utilities.formatDate(d, tz, 'yyyy/MM/dd') }; }
+    d = new Date(d.getTime() - 864e5);
+  }
+  throw new Error('找不到みずほ 公示仲値表 PDF');
 }
 function botRate_(from, date) {
   // 遇到假日往前找，最多 7 天
