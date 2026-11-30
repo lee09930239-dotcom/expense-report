@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30g';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30h';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -355,7 +355,8 @@ function readDoc_(b64, mime, kind) {
  "t_number": "日本的適格請求書登録番号（T 開頭＋13 碼數字），沒有就空字串",
  "invoice_no": "台灣統一發票／電子發票號碼（2 個英文字母＋8 碼數字，例如 HU-61104976，照原樣含連字號）；其他國家的收據號碼也可；沒有填 null",
  "from": "出發站/地點", "to": "到達站/地點",
- "distance_km": 數字或 null（Yahoo 路線情報等會寫 km）,
+ "distance_km": 數字或 null（Yahoo 路線情報等會寫 km；ICAO 計算結果的飛行距離）,
+ "co2_kg": 數字或 null（ICAO Carbon Emissions Calculator 的每位旅客 CO2 排放 kg）,
  "category": "交通費|宿泊費|交際費|日当|その他",
  "subcategory": "必須從下列清單擇一",
  "description": "内訳，日文，例：博多駅→広島駅",
@@ -371,9 +372,10 @@ ${allSub}
 - Agoda/Trip.com 等海外訂房網的日本住宿 → 海外予約サイト(インボイス非対応)；國外飯店 → 海外ホテル。
 - 國際線機票 → 飛行機(国際便)。國外當地交通用 (海外) 細目。
 - 104 系統出差申請單 → doc_type=trip_form；BPM 海外機票飯店需求單 → hotel_flight_request。
-- Uber 叫車（國內外都一樣）→ category=交通費、subcategory=タクシー(インボイス非対応2026/09以前)（財務說明 Uber 平台叫車用 7.84%），vendor 填 Uber，distance_km 填收據上的公里數。
+- Uber 叫車（國內外都一樣）→ category=交通費、subcategory 依搭乘日：2026/09 以前 タクシー(インボイス非対応2026/09以前)、2026/10 以後 タクシー(インボイス非対応2026/10後)，vendor 填 Uber，distance_km 填收據上的公里數。
 - PASMO/Suica 等 IC 卡扣款畫面 → ic_record；Yahoo!路線情報、Google 地圖等路線／地圖截圖 → route_search（填 from/to/distance_km/amount）。
 - route_search 的 subcategory：Yahoo!路線（電車・地下鐵・新幹線，有運賃）填對應的鐵道細目（地下鉄／電車／新幹線…）；Google 地圖開車路線（沒有運賃）填 タクシー 系列。
+- ICAO Carbon Emissions Calculator（icec.icao.int）的計算結果截圖 → doc_type=route_search、category=交通費、subcategory=飛行機(国際便)，from/to 填出發／到達機場（例：TPE、FUK），distance_km 填距離，co2_kg 填 CO2，amount=null。
 - route_search 的 date：填頁面上的「出發日／乘車日」。頁首或頁尾的列印日期、網址列時間不是乘車日；看不出乘車日就填 null。
 - 讀不到的欄位填 null，不要猜。`;
   const body = {
@@ -467,10 +469,11 @@ function pickModel_(key, exclude) { return listModels_(key).filter(n => n !== ex
 function rate_(p) {
   const from = String(p.from || '').toUpperCase();
   if (!from || from === 'JPY') return { ok: true, rate: 1, date: p.date || '', source: '' };
-  const cache = CacheService.getScriptCache(), ck = 'rate_' + from + '_' + (p.date || 'latest');
+  const cache = CacheService.getScriptCache(), ck = 'rateM_' + from + '_' + (p.date || 'latest');
   const hit = cache.get(ck); if (hit) return JSON.parse(hit);
   let out = null;
-  try { out = botRate_(from, p.date); } catch (e) {}
+  try { out = mizuhoRate_(from, p.date); } catch (e) {}
+  if (!out) try { out = botRate_(from, p.date); } catch (e) {}
   if (!out) {
     const res = UrlFetchApp.fetch('https://open.er-api.com/v6/latest/' + encodeURIComponent(from), { muteHttpExceptions: true });
     if (res.getResponseCode() === 200) { const j = JSON.parse(res.getContentText()); if (j.rates && j.rates.JPY) out = { ok: true, rate: round_(j.rates.JPY), date: (j.time_last_update_utc || '').slice(5, 16), source: 'open.er-api.com（最新）' }; }
@@ -480,6 +483,31 @@ function rate_(p) {
   return out;
 }
 function round_(x) { return Math.round(x * 10000) / 10000; }
+// みずほ銀行 FOREIGN EXCHANGE QUOTATIONS（公示仲値表）：當月 m_quote.csv、之前的月份 quote.csv。
+// 找「該日或之前最近一個營業日」的 TTM；(100) 單位的幣別（IDR、KRW…）自動除以 100。
+function mizuhoRate_(cur, date) {
+  const tz = 'Asia/Tokyo', d = date ? new Date(date + 'T12:00:00+09:00') : new Date();
+  const cur0 = Utilities.formatDate(new Date(), tz, 'yyyyMM'), ym = Utilities.formatDate(d, tz, 'yyyyMM');
+  const urls = ym === cur0 ? ['https://www.mizuhobank.co.jp/market/csv/m_quote.csv', 'https://www.mizuhobank.co.jp/market/csv/quote.csv']
+                           : ['https://www.mizuhobank.co.jp/market/csv/quote.csv', 'https://www.mizuhobank.co.jp/market/csv/m_quote.csv'];
+  const target = Utilities.formatDate(d, tz, 'yyyyMMdd');
+  for (const url of urls) {
+    const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) continue;
+    const rows = res.getContentText('Shift_JIS').split(/\r?\n/).map(l => l.split(','));
+    const hi = rows.findIndex(r => r.some(c => /^\s*USD/.test(c))); if (hi < 0) continue;
+    const head = rows[hi], col = head.findIndex(c => c.trim().toUpperCase().indexOf(cur) === 0); if (col < 0) continue;
+    const unit = /100/.test(head[col] + (rows[hi + 1] ? rows[hi + 1][col] : '')) ? 100 : 1;
+    let best = null;
+    rows.forEach(r => {
+      const m = String(r[0] || '').match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/); if (!m) return;
+      const k = m[1] + ('0' + m[2]).slice(-2) + ('0' + m[3]).slice(-2), v = parseFloat(r[col]);
+      if (k <= target && isFinite(v) && v > 0 && (!best || k > best.k)) best = { k: k, v: v };
+    });
+    if (best) return { ok: true, rate: round_(best.v / unit), date: best.k.slice(0, 4) + '/' + best.k.slice(4, 6) + '/' + best.k.slice(6), source: 'みずほ銀行 公示仲値(TTM)' };
+  }
+  return null;
+}
 function botRate_(from, date) {
   // 遇到假日往前找，最多 7 天
   let d = date ? new Date(date + 'T12:00:00+08:00') : new Date();
@@ -643,14 +671,17 @@ function buildMeisai_(id) {
     if (it.date) sh.getRange('F' + r).setValue(toDate_(it.date)).setNumberFormat('m/d');
     if (it.dateEnd || it.date) sh.getRange('G' + r).setValue(toDate_(it.dateEnd || it.date)).setNumberFormat('m/d');
     sh.getRange('H' + r).setValue(it.desc || '');
-    // 用日圓刷卡（單據上有實際日圓金額）→ 報表當日圓；其他外幣只填現地通貨＋原幣金額
+    // 用日圓刷卡（單據上有實際日圓金額）→ 報表當日圓、匯率留空；其他外幣填 現地通貨＋みずほ匯率＋原幣金額，日圓欄＝換算後金額
     const foreign = it.currency && it.currency !== 'JPY' && !(Number(it.jpyFixed) > 0);
     if (Number(it.jpyFixed) > 0 && it.currency && it.currency !== 'JPY') {
       sh.getRange('I' + r).setValue(Math.round(Number(it.jpyFixed)));
     } else if (foreign) {
       sh.getRange('L' + r).setValue(it.currency);          // 現地通貨
       sh.getRange('N' + r).setValue(Number(it.amount) || 0); // 支払額（原幣）
-      // 為替レート（M）和日圓金額（I）留空：由財務依公司匯率換算
+      if (Number(it.rate) > 0) {                             // みずほ銀行 公示仲値 → 換算成日圓請款
+        sh.getRange('M' + r).setValue(Number(it.rate));
+        sh.getRange('I' + r).setValue(Math.round((Number(it.amount) || 0) * Number(it.rate)));
+      }
     } else {
       sh.getRange('I' + r).setValue(Number(it.amount) || 0);
     }

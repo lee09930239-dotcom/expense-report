@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30k';
+const APP_VER = '2026-11-30l';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -340,7 +340,9 @@ function checks(){
       else if (!rc) out.push(['bad', n, '需要領收書（發票）']);
       if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖 → 點這裡，按「📎 上傳這筆的地圖」']);
       if (RAIL.includes(it.subcategory) && !it.km && !proofs.includes('route_search')) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
+      if (/飛行機/.test(it.subcategory||'') && !proofs.includes('route_search')) out.push(['warn', n, '缺 ICAO 燃油計算 → 點這裡，按「🛫 開 ICAO 計算」，截圖後按「上傳 ICAO 計算截圖」']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
+    if (it.currency && it.currency!=='JPY' && !it.jpyFixed && !it.rate) out.push(['warn', n, 'みずほ匯率抓取中…（抓不到請到明細按「查參考匯率」或手動填）']);
     });
   if (t.kind==='overseas') {
     if (!t.items.some(it => it.subcategory==='飛行機(国際便)')) out.push(['bad','國際線機票','明細裡還沒有 飛行機(国際便)']);
@@ -681,6 +683,12 @@ function applyAI(file){
     // 有運賃或鐵道細目的＝電車／地鐵路線，不配計程車 → 往下開（或之後合併）成電車那筆，等收據／IC 紀錄上傳
     const railRoute = RAIL.includes(a.subcategory||'') || NO_RECEIPT_OK.includes(a.subcategory||'') || (+a.amount > 0 && !/タクシー/.test(a.subcategory||''));
     if (railRoute) { if (!a.amount) return; }
+    if (/飛行機/.test(a.subcategory||'') || a.co2_kg) {   // ICAO 燃油計算 → 還沒有計算的機票（起訖機場有對到的優先，否則只有一筆就配它）
+      const fl = items.filter(it => /飛行機/.test(it.subcategory||'') && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
+      const t = fl.find(it => a.from && a.to && ((it.desc||'') + (it.from||'') + (it.to||'')).toUpperCase().includes(String(a.from).toUpperCase())) || (fl.length === 1 ? fl[0] : null);
+      if (t) { t.fids.push(file.fid); if (a.distance_km && !t.km) t.km = a.distance_km; }
+      return;
+    }
     // 計程車的地圖（Google 地圖，沒有運賃）：同一天、還沒有地圖的計程車；起訖點有對到的優先
     const taxis = railRoute ? [] : items.filter(it => /タクシー/.test(it.subcategory||'') && (!a.date || it.date === a.date) && !(it.fids||[]).some(x => typeOf(x) === 'route_search'));
     const txt = it => (it.from||'') + (it.to||'') + (it.desc||'');
@@ -714,7 +722,7 @@ function applyAI(file){
   }
 }
 
-/* ----- 外幣明細自動抓匯率（台灣銀行公開牌告，大概值；公司系統最後會再算） ----- */
+/* ----- 外幣明細自動抓匯率：照公司辦法用みずほ銀行 公示仲値（TTM），明細表換算成日圓 ----- */
 let RATE_BUSY = false;
 // 先問伺服器（台灣銀行），不行就由手機直接抓 open.er-api.com（免金鑰、可跨網域）
 async function getRate(cur, date){
@@ -726,7 +734,9 @@ async function getRate(cur, date){
   return {error: why};
 }
 async function autoRates(){
-  if (RATE_BUSY || !TRIP) return; const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate && !it.jpyFixed);
+  if (RATE_BUSY || !TRIP) return;
+  TRIP.items.forEach(it => { if (it.rate && it.rateSrc && !/みずほ/.test(it.rateSrc)) { it.rate = ''; it.rateSrc = ''; } });   // 舊的自動匯率（台銀等）→ 改用みずほ重抓
+  const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate && !it.jpyFixed);
   if (!need.length) return; RATE_BUSY = true; let n = 0, err = '';
   const memo = {};
   for (const it of need) {
@@ -735,7 +745,7 @@ async function autoRates(){
     if (memo[k].rate) { it.rate = memo[k].rate; it.rateSrc = memo[k].source + ' ' + (memo[k].date||''); n++; } else err = memo[k].error;
   }
   RATE_BUSY = false;
-  if (n) { syncKosai(); await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（${memo[Object.keys(memo)[0]].source}，大概值）`, 3500); }
+  if (n) { syncKosai(); await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（${memo[Object.keys(memo)[0]].source}）`, 3500); }
   else if (err) toast('匯率抓不到：' + err, 6000);
 }
 // 同一天、同金額、同幣別的明細＝同一筆（例如收據＋刷卡單、同一張照片傳兩次）→ 合併
@@ -1009,12 +1019,13 @@ function itemSheet(i, isNew){
     ${field('時間（乘車／開票）', inp('tm', itemTime(x), 'time'))}
     <div class="mut" style="margin-top:8px">附檔（點開看原檔）</div>${evidenceHtml(x)}
     ${!isNew && x.category==='交通費' ? `<div id="pickmap"></div>` : ''}
-    ${isNew?'':`<div class="row" style="margin-bottom:8px">${x.category==='交通費'?`<button class="btn" id="upmap">🗺 上傳地圖／路線</button>`:''}<button class="btn" id="uprc">🧾 上傳收據</button></div><input type="file" id="upi" class="hide" multiple accept="image/*,application/pdf">`}
+    ${isNew?'':`<div class="row" style="margin-bottom:8px">${x.category==='交通費'?`<button class="btn" id="upmap">${/飛行機/.test(x.subcategory||'')?'🛫 上傳 ICAO 計算截圖':'🗺 上傳地圖／路線'}</button>`:''}<button class="btn" id="uprc">🧾 上傳收據</button></div><input type="file" id="upi" class="hide" multiple accept="image/*,application/pdf">`}
     <div class="row"><div>${field(ov?'金額（原幣）':'金額（円・含稅）', inp('am', x.amount, 'number', 'inputmode="decimal"'))}</div><div>${field('公里數', inp('km', x.km, 'number', 'inputmode="decimal"'))}</div></div>
     ${ov?`<div class="row"><div>${field('幣別', inp('cu', x.currency||'JPY'))}</div><div>${field('匯率（→円）', inp('rt', x.rate, 'number', 'inputmode="decimal"'))}</div></div>${field('實際日圓金額（刷卡單上的 JPY，有就填，會優先用）', inp('jy', x.jpyFixed||'', 'number', 'inputmode="numeric"'))}<p><button class="btn w" id="getrate">↻ 查參考匯率</button></p>`:''}
     <div class="row" style="margin-top:14px"><button class="btn danger" id="del">刪除</button><button class="btn pri" id="ok">儲存</button></div>`, () => {
     const yh = () => { const fr = $('#fr').value.trim(), to = $('#to').value.trim(), u = yahooUrl({from:fr, to, date:$('#d1').value});
       if (u && RAIL.includes($('#s').value)) $('#yh').innerHTML = `<a class="btn w" href="${u}" target="_blank">🗺 開 Yahoo 路線（存成 PDF 再上傳）</a>`;
+      else if (/飛行機/.test($('#s').value)) $('#yh').innerHTML = `<a class="btn w" href="https://icec.icao.int/calculator" target="_blank">🛫 開 ICAO 計算（燃油／碳排，截圖後上傳）</a>`;
       else if (/タクシー/.test($('#s').value)) $('#yh').innerHTML = `<a class="btn w" href="https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(fr)}&destination=${encodeURIComponent(to)}&travelmode=driving" target="_blank">🗺 開 Google 地圖（截圖路線再上傳）</a>${fr&&to?'':'<p class="mut">先填起點、終點</p>'}`;
       else $('#yh').innerHTML = ''; };
     $('#c').onchange = () => { $('#s').innerHTML = SUBCATS[$('#c').value].map(o=>`<option>${esc(o)}</option>`).join(''); $('#tr').classList.toggle('hide', $('#c').value!=='交通費'); yh(); };
@@ -1052,7 +1063,7 @@ function itemSheet(i, isNew){
       Object.assign(x, {time:$('#tm').value, category:$('#c').value, subcategory:$('#s').value, date:$('#d1').value, dateEnd:$('#d2').value, from:$('#fr').value.trim(), to:$('#to').value.trim(),
         desc:$('#ds').value.trim() || ($('#fr').value && $('#to').value ? `${$('#fr').value.trim()}→${$('#to').value.trim()}` : ''), amount:$('#am').value, km:$('#km').value});
       const oldR = String(x.rate), oldA = String(x.amount);
-      if (ov) Object.assign(x, {currency:$('#cu').value.trim().toUpperCase()||'JPY', rate:$('#rt').value});
+      if (ov) { const nr = $('#rt').value; if (String(nr) !== String(x.rate||'')) x.rateSrc = nr ? '手動' : ''; Object.assign(x, {currency:$('#cu').value.trim().toUpperCase()||'JPY', rate:nr}); }
       const jy = ov ? +$('#jy').value : 0;
       if (jy > 0 && jy !== +x.jpyFixed) { delete x.jpyFixed; setActualYen(x, jy); }
       else if (ov && !jy) delete x.jpyFixed;
