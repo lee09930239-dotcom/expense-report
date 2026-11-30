@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30o';
+const APP_VER = '2026-11-30p';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -481,7 +481,8 @@ function fileSheet(fid){
   const f = TRIP.files.find(x=>x.fid===fid), a = f.ai||{};
   openSheet(`<h2>${esc(f.name)}</h2>
     <img class="bigpv" id="bigpv" src="${esc(f.thumb||'')}" alt="">${(()=>{ setTimeout(async () => { try { const r = await call('thumb', {id:TRIP.id, fid:f.fid, w:1200}); const el = document.getElementById('bigpv'); if (el && r.data) el.src = r.data; } catch(e){} }, 0); return ''; })()}
-    ${field('文件種類', `<select class="i" id="dt">${Object.keys(DOC).map(k=>`<option value="${k}" ${a.doc_type===k?'selected':''}>${DOC[k][0]} ${DOC[k][1]}</option>`).join('')}</select>`)}
+    ${(() => { const icao = a.doc_type === 'route_search' && (+a.co2_kg > 0 || /飛行機/.test(a.subcategory||''));
+      return field('文件種類', `<select class="i" id="dt">${Object.keys(DOC).map(k=>`<option value="${k}" ${a.doc_type===k && !(k==='route_search' && icao)?'selected':''}>${DOC[k][0]} ${DOC[k][1]}</option>`).join('')}<option value="icao" ${icao?'selected':''}>🛫 ICAO 燃油計算（機票用）</option></select>`); })()}
     <p class="mut">${[a.date, a.vendor, a.from&&a.to?a.from+'→'+a.to:'', a.amount?(a.currency||'JPY')+' '+a.amount:'', a.distance_km?a.distance_km+' km':'', a.t_number].filter(Boolean).map(esc).join('・')}</p>
     ${f.aiError?`<p class="mut" style="color:var(--bad)">${esc(f.aiError)}</p>`:''}
     ${field('對應哪一筆明細（地圖、收據配錯時在這裡改）', `<select class="i" id="link"><option value="">（不對應）</option>${TRIP.items.map((it,i)=>`<option value="${i}" ${(it.fids||[]).includes(fid)?'selected':''}>#${i+1} ${esc(md(it.date||''))} ${esc(itemTime(it))} ${esc(it.desc||it.subcategory)} ${esc(it.currency&&it.currency!=='JPY'?it.currency+' '+it.amount:yen(it.amount))}</option>`).join('')}</select>`)}
@@ -495,7 +496,9 @@ function fileSheet(fid){
         try { const r = await call('saveRoute', {id:TRIP.id, fid}); ROUTES = r.routes; $('#favbox').innerHTML = `<span class="pill">⭐ ${r.saved ? '已設為常用路線' : '已是常用路線'}</span>`; }
         catch(e){ $('#fav').disabled = false; $('#fav').textContent = '⭐ 設為常用路線'; toast(String(e.message||e).includes('起訖') ? e.message : '存不進常用：先確認這張地圖有讀到起點、終點（或先配到明細）', 4000); } };
     }
-    $('#ok').onclick = () => { f.ai = f.ai||{}; f.ai.doc_type = $('#dt').value;
+    $('#ok').onclick = () => { f.ai = f.ai||{}; const dv = $('#dt').value;
+      if (dv === 'icao') { f.ai.doc_type = 'route_search'; f.hint = 'route_search'; f.ai.category = '交通費'; if (!/飛行機/.test(f.ai.subcategory||'')) f.ai.subcategory = '飛行機(国際便)'; f.ai.amount = null; }
+      else f.ai.doc_type = dv;
       const v = $('#link').value, cur = TRIP.items.findIndex(it => (it.fids||[]).includes(fid));
       if (String(cur) !== v) {
         // 從原本那筆拿掉；如果那筆只剩這個檔案、又是 AI 自動開的，就整筆刪掉（例如地圖被誤開成新明細）
@@ -504,6 +507,7 @@ function fileSheet(fid){
         if (target) { target.fids.push(fid); if (f.ai.doc_type === 'route_search' && f.ai.distance_km && !target.km) target.km = f.ai.distance_km; }
         TRIP.items = TRIP.items.filter(it => it === target || (it.fids||[]).length || !it._fromAI);
       }
+      if (dv === 'icao' && $('#link').value === '') { const o = adoptOrphans(); if (o) toast('✓ ICAO 已配到機票', 2500); }
       save(); closeSheet(); render(); };
     $('#rr').onclick = async () => { closeSheet(); await rereadFiles([fid]); };
     $('#del').onclick = async () => {
@@ -1058,16 +1062,19 @@ function itemSheet(i, isNew){
     $$('[data-ef]').forEach(el => el.onclick = () => { const f = TRIP.files.find(y => y.fid === el.dataset.ef); if (f) window.open(f.url, '_blank'); });
     if ($('#pickmap')) (async () => {
       const used = new Set(TRIP.items.flatMap(it => it.fids||[]));
-      const mine = TRIP.files.filter(f => (f.ai||{}).doc_type === 'route_search' && !used.has(f.fid));
+      const dtf = f => (f.ai||{}).doc_type || f.hint, isMap = f => dtf(f) === 'route_search' || +(f.ai||{}).co2_kg > 0;
+      const mine = TRIP.files.filter(f => isMap(f) && !used.has(f.fid));
+      const other = /飛行機/.test(x.subcategory||'') ? TRIP.files.filter(f => !isMap(f) && !used.has(f.fid) && !FORM_TYPES.includes(dtf(f))) : [];   // 機票：AI 沒認成地圖的也給選
+      const flab = f => { const a = f.ai||{}; return (+a.co2_kg > 0 ? '🛫 ICAO ' : '') + ((a.from&&a.to)?a.from+'→'+a.to:f.name) + (a.distance_km?'・'+a.distance_km+' km':''); };
       try { if (!ROUTES) ROUTES = (await call('routes')).routes || []; } catch(e){ ROUTES = ROUTES || []; }
       const [ef, et] = endsOf(x), lib = ROUTES.filter(r => !TRIP.files.some(f => f.fromLibrary === r.key && (x.fids||[]).includes(f.fid)));
       const good = r => ef && et && normSt(r.from) === normSt(ef) && normSt(r.to) === normSt(et);
-      if (!mine.length && !lib.length) return;
       const box = $('#pickmap'); if (!box) return;
-      box.innerHTML = field('🗺 選一張地圖配到這筆', `<select class="i" id="pm"><option value="">（選擇）</option>${mine.length?`<optgroup label="這趟上傳、還沒配的">${mine.map(f => `<option value="f:${esc(f.fid)}">${good(f.ai)?'✓ ':''}${esc((f.ai.from&&f.ai.to)?f.ai.from+'→'+f.ai.to:f.name)}${f.ai.distance_km?'・'+esc(f.ai.distance_km)+' km':''}</option>`).join('')}</optgroup>`:''}${lib.length?`<optgroup label="⭐ 常用路線">${lib.map(r => `<option value="r:${esc(r.key)}">${good(r)?'✓ ':''}${esc(r.from+'→'+r.to)}${r.km?'・'+esc(r.km)+' km':''}</option>`).join('')}</optgroup>`:''}</select>`);
+      if (!mine.length && !lib.length && !other.length) { box.innerHTML = `<p class="mut" style="margin:4px">🗺 目前沒有還沒配的地圖／ICAO（已經配到別筆的不會列出；配錯可以到那筆把附件刪掉）</p>`; return; }
+      box.innerHTML = field('🗺 選一張地圖配到這筆', `<select class="i" id="pm"><option value="">（選擇）</option>${mine.length?`<optgroup label="這趟上傳、還沒配的">${mine.map(f => `<option value="f:${esc(f.fid)}">${good(f.ai)?'✓ ':''}${esc(flab(f))}</option>`).join('')}</optgroup>`:''}${other.length?`<optgroup label="其他還沒配的檔案">${other.map(f => `<option value="f:${esc(f.fid)}">${esc(flab(f))}</option>`).join('')}</optgroup>`:''}${lib.length?`<optgroup label="⭐ 常用路線">${lib.map(r => `<option value="r:${esc(r.key)}">${good(r)?'✓ ':''}${esc(r.from+'→'+r.to)}${r.km?'・'+esc(r.km)+' km':''}</option>`).join('')}</optgroup>`:''}</select>`);
       $('#pm').onchange = async () => { const v = $('#pm').value; if (!v) return;
         try {
-          if (v.startsWith('f:')) { const f = TRIP.files.find(y => y.fid === v.slice(2)); (x.fids ||= []).push(f.fid); if (f.ai.distance_km) x.km = f.ai.distance_km; }
+          if (v.startsWith('f:')) { const f = TRIP.files.find(y => y.fid === v.slice(2)); (x.fids ||= []).push(f.fid); f.ai = f.ai || {}; if (f.ai.doc_type !== 'route_search') { f.ai.doc_type = 'route_search'; f.hint = 'route_search'; } if (f.ai.distance_km) x.km = f.ai.distance_km; }
           else { toast('從常用路線帶入中…'); const r = ROUTES.find(y => y.key === v.slice(2)), res = await call('useRoute', {id:TRIP.id, key:r.key}); TRIP.files = res.trip.files; (x.fids ||= []).push(res.file.fid); if (r.km) x.km = r.km; }
           await saveNow().catch(()=>{}); toast('✓ 地圖已配到這筆', 2500); itemSheet(i);
         } catch(e){ toast(e.message, 4000); } };
