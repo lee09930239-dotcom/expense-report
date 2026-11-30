@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30i';
+const APP_VER = '2026-11-30j';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1298,14 +1298,41 @@ function pickSheet(mode, go){
     $('#pkgo').onclick = () => { const on = new Set([...el.querySelectorAll('[data-pk]:checked')].map(c => c.dataset.pk)); closeSheet(); go(on); };
   });
 }
+/* ---- 輸出快取（存在這台裝置）：處理過的頁面、明細表 PDF 記起來，下次沒變就直接用 ---- */
+const PCACHE = {
+  db: null,
+  open(){ return this.db || (this.db = new Promise((res, rej) => { const r = indexedDB.open('exp_pdfcache', 1); r.onupgradeneeded = () => r.result.createObjectStore('c'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); },
+  async get(k){ try { const db = await this.open(); return await new Promise(res => { const q = db.transaction('c').objectStore('c').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch(e){ return null; } },
+  async put(k, v){ try { const db = await this.open(); db.transaction('c', 'readwrite').objectStore('c').put(v, k); } catch(e){} }
+};
+const strHash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const urlToCanvas = u => new Promise((res, rej) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); res(c); }; im.onerror = rej; im.src = u; });
+// 一個檔案 → 處理好的頁面（裁切、轉正、掃描效果）；同一張、裁切設定沒變就用上次的
+async function fileCanvases(T, f){
+  const a = f.ai || {}, k = 'f|' + f.fid + '|' + strHash(JSON.stringify([a.box, a.rotate, a.is_photo, f.mime]));
+  const hit = await PCACHE.get(k);
+  if (hit && hit.length) { try { return await Promise.all(hit.map(urlToCanvas)); } catch(e){} }
+  const r = await callRetry('getFile', {id:T.id, fid:f.fid, small:true});
+  const cs = /pdf/i.test(r.mime) ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, a)];
+  PCACHE.put(k, cs.map(c => c.toDataURL('image/jpeg', 0.92)));
+  return cs;
+}
+// 明細表／内訳書 PDF：內容沒變（而且沒有手動修改版）就用上次的，不用再叫伺服器重建
+async function sheetPdf(T, kind){
+  const act = kind === 'meisai' ? 'exportMeisaiPdf' : 'exportKosaiPdf';
+  if ((T.sheetOverride||{})[kind]) return callRetry(act, {id:T.id});   // 手動在 Google 試算表改的，偵測不到變化 → 每次重抓
+  const src = kind === 'meisai' ? {items:T.items.map(it => Object.assign({}, it, {fids:undefined})), kosai:null} : {kosai:T.kosai};
+  const k = 's|' + T.id + '|' + kind + '|' + strHash(JSON.stringify([src, T.name, T.person, T.dept, T.dest, T.purpose, T.start, T.end, T.kind, CFG.ver]));
+  const hit = await PCACHE.get(k); if (hit) return {data: hit, cached: true};
+  const r = await callRetry(act, {id:T.id}); PCACHE.put(k, r.data); return r;
+}
 async function buildSubsidyPdf(log, pick, T = TRIP){
   await loadPdfLibs();
   const files = T.files.filter(f => pick.has(f.fid)), pages = [], dt = f => (f.ai||{}).doc_type || f.hint;
   const rank = f => ({trip_form:0, hotel_flight_request:1, flight_ticket:2})[dt(f)] ?? 3;
   files.sort((a, b) => rank(a) - rank(b) || ((a.ai||{}).date||'').localeCompare((b.ai||{}).date||''));
   const got = {}; { const q = files.slice(); let done = 0;
-    const w = async () => { for (let f; (f = q.shift());) { const r = await callRetry('getFile', {id:T.id, fid:f.fid, small:true});
-      got[f.fid] = /pdf/i.test(r.mime) ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)]; log(`下載檔案 ${++done}/${files.length}…`); } };
+    const w = async () => { for (let f; (f = q.shift());) { got[f.fid] = await fileCanvases(T, f); log(`處理檔案 ${++done}/${files.length}…（處理過的會直接沿用）`); } };
     await Promise.all([w(), w(), w(), w()]); }
   for (const f of files) {
     const cs = got[f.fid];
@@ -1324,15 +1351,14 @@ async function buildSubmitPdf(log, pick, T = TRIP){
   const pages = [], files = pick ? T.files.filter(f => pick.has(f.fid)) : T.files, used = new Set();
   const fileById = id => files.find(f => f.fid === id);
   const cache = {};
-  const load = async f => { const r = await callRetry('getFile', {id:T.id, fid:f.fid, small:true});
-    return /pdf/i.test(r.mime) ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)]; };
+  const load = f => fileCanvases(T, f);
   const canv = f => cache[f.fid] || (cache[f.fid] = load(f));
   // 先同時開跑：伺服器產生明細表／内訳書 PDF，和所有檔案的下載（4 條並行）
-  const meisaiP = (!pick || pick.has('x:meisai')) ? callRetry('exportMeisaiPdf', {id:T.id}) : null;
-  const kosaiP = (T.hasKosai && (T.kosai||[]).length && (!pick || pick.has('x:kosai'))) ? callRetry('exportKosaiPdf', {id:T.id}) : null;
+  const meisaiP = (!pick || pick.has('x:meisai')) ? sheetPdf(T, 'meisai') : null;
+  const kosaiP = (T.hasKosai && (T.kosai||[]).length && (!pick || pick.has('x:kosai'))) ? sheetPdf(T, 'kosai') : null;
   if (meisaiP) meisaiP.catch(() => {}); if (kosaiP) kosaiP.catch(() => {});
   { const q = files.filter(f => !f.aiError || pick).slice(); let done = 0; const tot = q.length;
-    const w = async () => { for (let f; (f = q.shift());) { try { await canv(f); } catch(e){ delete cache[f.fid]; } log(`下載檔案 ${++done}/${tot}…`); } };
+    const w = async () => { for (let f; (f = q.shift());) { try { await canv(f); } catch(e){ delete cache[f.fid]; } log(`處理檔案 ${++done}/${tot}…（處理過的會直接沿用）`); } };
     await Promise.all([w(), w(), w(), w()]); }
   // 1. 明細表
   if (meisaiP) { log('明細表轉 PDF…');
