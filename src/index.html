@@ -118,7 +118,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30a';
+const APP_VER = '2026-11-30b';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -283,6 +283,7 @@ function viewTrip(){
 }
 // 排序：先項目（類別→細目），再日期、時間
 const CAT_ORDER = () => Object.keys(SUBCATS);
+const FORM_TYPES = ['trip_form','hotel_flight_request'];
 const DOC_GROUP = {trip_form:0, hotel_flight_request:0, flight_ticket:1, hotel:1, receipt:1, ic_record:1, other:2, route_search:3};   // 申請單 → 收據類（照時間）→ 其他 → 路線
 function itemOrder(a, b){
   const co = CAT_ORDER(), ca = co.indexOf(a.category), cb = co.indexOf(b.category);
@@ -414,16 +415,22 @@ function rFiles(){
    <div id="aist" class="card ${(AIQ.length||AIQ_NOW)?'':'hide'}" style="display:flex;gap:8px;align-items:center;font-size:14px"><span class="spin"></span> 已上傳，AI 在背景讀取 ${AIQ.length+(AIQ_NOW?1:0)} 張（可以繼續操作或離開）</div>
    <div id="upst" class="card jobbar ${JOBS.length?'':'hide'}"><div id="upmsg" style="font-size:14px">${jobsMsg()}</div><div class="prog"><i id="upbar" style="width:${jobsPct()}%"></i></div></div>
    <div class="thumbs" id="pend" style="margin-bottom:10px">${JOBS.map(pendCard).join('')}</div>
-   ${f.length ? (() => { const isR = x => (x.ai||{}).doc_type === 'route_search', rec = f.filter(x => !isR(x)).sort(fileOrder), rt = f.filter(isR).sort(fileOrder);
+   ${(() => { const dt = x => (x.ai||{}).doc_type || x.hint, isR = x => dt(x) === 'route_search', isF = x => FORM_TYPES.includes(dt(x));
+     const fm = f.filter(isF).sort(fileOrder), rec = f.filter(x => !isR(x) && !isF(x)).sort(fileOrder), rt = f.filter(isR).sort(fileOrder);
      const card = x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      const pk = SEL && SEL.kind==='files';
      if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
      return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}" ${x.aiError && x.aiError!=='待讀取'?'style="outline:3px solid var(--bad)"':''}>${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
        <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError==='待讀取'?`<span class="pill">${AIQ_NOW===x.fid?'⏳ AI 讀取中':'☁️ 已上傳，等 AI 讀取'}</span>`:x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).replace('（點這張卡重試）','').slice(0,100))}</div><div class="row" style="margin-top:6px"><button class="btn" data-rr="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">🔄 重讀</button><button class="btn danger" data-dl="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">刪除</button></div>`:''}</div>`; };
-     return `${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:''}
-     ${rt.length?`<h3 style="margin:18px 4px 4px">🗺 路線・地圖（碳盤查用，不算金額）</h3><p class="mut" style="margin:0 4px 10px">金額以 IC 卡紀錄／收據為準。</p><div class="thumbs">${rt.map(card).join('')}</div>`:''}`; })()
-     : (JOBS.length ? '' : '<div class="card empty">還沒有檔案<br>按右下角「📷 上傳」</div>')}`;
+     const head = (t, sub, hint, lbl) => `<div style="display:flex;align-items:center;gap:8px;margin:18px 4px 4px"><h3 style="margin:0;flex:1">${t}</h3>${LOCKED()?'':`<button class="btn" data-uph="${hint}" style="min-height:36px;padding:4px 10px">＋ ${lbl}</button>`}</div>${sub?`<p class="mut" style="margin:0 4px 10px">${sub}</p>`:''}`;
+     const empty = t => `<div class="card empty" style="padding:14px">${t}</div>`;
+     return `${head('📝 出差單・申請書', `104 出差單${TRIP.kind==='overseas'?'、BPM 海外機票飯店需求單':''}`, 'trip_form', '上傳出差單')}${fm.length?`<div class="thumbs">${fm.map(card).join('')}</div>`:empty('還沒有出差單')}
+     ${head('🧾 收據', '收據、IC 卡紀錄、機票、住宿', '', '上傳收據')}${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:empty('還沒有收據')}
+     ${head('🗺 路線・地圖', '碳盤查用，不算金額（金額以 IC 卡紀錄／收據為準）', 'route_search', '上傳地圖')}${rt.length?`<div class="thumbs">${rt.map(card).join('')}</div>`:empty('還沒有地圖')}
+     <input type="file" id="upsec" class="hide" multiple accept="image/*,application/pdf">`; })()}`;
   const pk = SEL && SEL.kind==='files';
+  { let h = ''; $$('[data-uph]').forEach(b => b.onclick = () => { h = b.dataset.uph; $('#upsec').click(); });
+    if ($('#upsec')) $('#upsec').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) uploadFiles(fs, null, h); }; }
   $$('[data-retry]').forEach(el => el.onclick = ev => { ev.stopPropagation(); const j = JOBS[+el.dataset.retry]; if (!j) return;
     JOBS.splice(JOBS.indexOf(j), 1); JOB_TOTAL = Math.max(0, JOB_TOTAL - 1); uploadFiles([j.file]); });
   $$('.thumb:not(.pend)').forEach(el => el.onclick = () => {
@@ -613,7 +620,7 @@ async function uploadFiles(list, target, hint){
         // 第 2 段：AI 讀取（失敗也沒關係，檔案已經在，之後會自動再讀）
         const file = r.file;
         if (TRIP && TRIP.id === tripId) {
-          if (j.hint === 'route_search') { const f = TRIP.files.find(y => y.fid === file.fid); if (f) { f.hint = 'route_search'; f.ai = f.ai || {doc_type:'route_search'}; } }
+          if (j.hint) { const f = TRIP.files.find(y => y.fid === file.fid); if (f) { f.hint = j.hint; if (j.hint === 'route_search') f.ai = f.ai || {doc_type:'route_search'}; } }
           if (j.target && TRIP.items.includes(j.target)) { j.target.fids = [...new Set([...(j.target.fids||[]), file.fid])]; save(); toast('✓ 已掛到這筆明細', 2500); }
           if (file.ai) applyAI(file); else aiEnqueue(file.fid);
           render();
@@ -1055,21 +1062,32 @@ function kosaiSheet(i){
 function rOut(c){
   const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#app').innerHTML = `${payInfo().html}${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
-   <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費内訳書＋交際收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p id="pdfmsg" class="mut" style="margin:8px 0 0"></p></div>
+   <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費内訳書＋交際收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。產生前可以勾選要放哪些。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p id="pdfmsg" class="mut" style="margin:8px 0 0"></p></div>
+   ${TRIP.kind==='overseas'?`<div class="card" style="border:2px solid #e0a100"><h3 style="margin:0 0 6px">✈️ 出差補助申請 PDF</h3><p class="mut">自動挑出 104 出差單＋機票。產生前可以再勾選增減。</p><button class="btn w" id="mksub">產生補助申請 PDF</button><p id="submsg" class="mut" style="margin:8px 0 0"></p></div>`:''}
    <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">已用 App 裡的資料自動填好（不用再填），提交用 PDF 也已經包含。只有要另外交 Excel 檔時才需要下載。</p><button class="btn w" data-x="exportMeisai">下載已填好的 Excel</button></div>
    ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">已自動填好，提交用 PDF 也已經包含。要另交 Excel 檔時才下載。</p><button class="btn w" data-x="exportKosai">下載已填好的 Excel</button></div>`:''}</div>
    <p id="exmsg" class="mut" style="padding:0 4px"></p>`;
-  $('#mkpdf').onclick = async () => {
+  if ($('#mksub')) $('#mksub').onclick = () => pickSheet('subsidy', async pick => {
+    const b = $('#mksub'), msg = t => $('#submsg').innerHTML = `<span class="spin"></span> ${esc(t)}`;
+    b.disabled = true;
+    try { const {pdf, count} = await buildSubsidyPdf(msg, pick);
+      const name = `${TRIP.name}_出張補助申請.pdf`; pdf.save(name);
+      msg('存到 Drive…'); const r = await call('savePdf', {id:TRIP.id, name, data: pdf.output('datauristring').split(',')[1]});
+      $('#submsg').innerHTML = `✓ 已下載（${count} 頁），也存在 Drive：<a href="${esc(r.url)}" target="_blank">${esc(name)}</a>`;
+    } catch(e){ $('#submsg').textContent = '失敗：' + e.message; }
+    b.disabled = false;
+  });
+  $('#mkpdf').onclick = () => pickSheet('submit', async pick => {
     const b = $('#mkpdf'), msg = t => $('#pdfmsg').innerHTML = `<span class="spin"></span> ${esc(t)}`;
     b.disabled = true;
     try {
-      await saveNow(); const {pdf, count} = await buildSubmitPdf(msg);
+      await saveNow(); const {pdf, count} = await buildSubmitPdf(msg, pick);
       const name = `${TRIP.name}_提出用.pdf`; pdf.save(name);
       msg('存到 Drive…'); const r = await call('savePdf', {id:TRIP.id, name, data: pdf.output('datauristring').split(',')[1]});
       $('#pdfmsg').innerHTML = `✓ 已下載（${count} 頁），也存在 Drive：<a href="${esc(r.url)}" target="_blank">${esc(name)}</a>`;
     } catch(e){ $('#pdfmsg').textContent = '失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，等 5 分鐘或在 GAS 執行 refreshCode）' : ''); }
     b.disabled = false;
-  };
+  });
   $$('[data-x]').forEach(b => b.onclick = async () => {
     b.disabled = true; $('#exmsg').textContent = '產生中…';
     try { await saveNow(); const r = await call(b.dataset.x, {id:TRIP.id});
@@ -1192,7 +1210,50 @@ function header(pg, title, sub){
 }
 function footer(pg, n){ pg.x.fillStyle = '#9aa3ad'; pg.x.font = `22px ${FONT}`; const t = `${TRIP.name}  ・  ${n}`; pg.x.fillText(t, pg.c.width - 60 - pg.x.measureText(t).width, pg.c.height - 40); }
 
-async function buildSubmitPdf(log){
+function fileLabel(f){ const a = f.ai||{}, d = DOC[a.doc_type || f.hint] || ['📎','檔案'];
+  return `${d[0]} ${d[1]}　${md(a.date||'')} ${a.time||''} ${a.from&&a.to?a.from+'→'+a.to:(a.vendor||'')} ${a.amount?(a.currency&&a.currency!=='JPY'?a.currency+' '+a.amount:yen(a.amount)):''}`.replace(/\s+/g,' ').trim(); }
+// mode: 'submit'（提交用）／'subsidy'（出差補助申請：出差單＋機票）
+function pickSheet(mode, go){
+  const files = TRIP.files || [], dt = f => (f.ai||{}).doc_type || f.hint;
+  const def = mode === 'subsidy' ? (f => ['trip_form','flight_ticket'].includes(dt(f)) && !f.aiError)
+                                 : (f => !f.aiError && dt(f) !== 'other');
+  const groups = mode === 'subsidy'
+    ? [['📝 出差單', f => dt(f) === 'trip_form'], ['✈️ 機票', f => dt(f) === 'flight_ticket'], ['📎 其他（要附再勾）', f => !['trip_form','flight_ticket'].includes(dt(f))]]
+    : [['📝 出差單・申請書', f => FORM_TYPES.includes(dt(f))], ['🧾 收據', f => !FORM_TYPES.includes(dt(f)) && dt(f) !== 'route_search'], ['🗺 路線・地圖', f => dt(f) === 'route_search']];
+  const extra = mode === 'subsidy' ? [] : [['meisai','📊 出張旅費明細表', true], ...(TRIP.hasKosai && (TRIP.kosai||[]).length ? [['kosai','🍽 交際費内訳書', true]] : [])];
+  const row = (id, label, on, img) => `<label class="sw" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #eef0f3"><input type="checkbox" data-pk="${esc(id)}" ${on?'checked':''}>${img?`<img src="${esc(img)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px">`:''}<span style="flex:1;min-width:0">${esc(label)}</span></label>`;
+  const sh = $('#sheet'); sh.dataset.free = '1';
+  openSheet(`<h2>${mode === 'subsidy' ? '✈️ 出差補助申請 PDF' : '📄 提交用 PDF'}：要放哪些？</h2>
+    <p class="mut">已經先勾好預設的，不需要的取消勾選、要加的勾起來。</p>
+    ${extra.length ? `<h3 style="margin:12px 0 2px">表單</h3>${extra.map(([id, l, on]) => row('x:'+id, l, on)).join('')}` : ''}
+    ${groups.map(([t, fn]) => { const l = files.filter(fn).sort(fileOrder); return l.length ? `<h3 style="margin:14px 0 2px">${t}</h3>${l.map(f => row(f.fid, fileLabel(f), def(f), f.thumb)).join('')}` : ''; }).join('')}
+    ${mode === 'subsidy' && !files.some(f => dt(f) === 'flight_ticket') ? '<p class="mut" style="color:var(--bad)">⚠️ 還沒有機票：到收據頁上傳（AI 會分到「機票」）</p>' : ''}
+    ${mode === 'subsidy' && !files.some(f => dt(f) === 'trip_form') ? '<p class="mut" style="color:var(--bad)">⚠️ 還沒有出差單：到收據頁「📝 出差單」上傳</p>' : ''}
+    <p id="pkn" class="mut"></p><p><button class="btn pri w" id="pkgo">確認，產生 PDF</button></p>`, el => {
+    const cnt = () => { const n = el.querySelectorAll('[data-pk]:checked').length; $('#pkn').textContent = `已選 ${n} 項`; $('#pkgo').disabled = !n; };
+    el.querySelectorAll('[data-pk]').forEach(c => c.onchange = cnt); cnt();
+    $('#pkgo').onclick = () => { const on = new Set([...el.querySelectorAll('[data-pk]:checked')].map(c => c.dataset.pk)); closeSheet(); go(on); };
+  });
+}
+async function buildSubsidyPdf(log, pick){
+  await loadPdfLibs();
+  const files = TRIP.files.filter(f => pick.has(f.fid)), pages = [], dt = f => (f.ai||{}).doc_type || f.hint;
+  const rank = f => ({trip_form:0, hotel_flight_request:1, flight_ticket:2})[dt(f)] ?? 3;
+  files.sort((a, b) => rank(a) - rank(b) || ((a.ai||{}).date||'').localeCompare((b.ai||{}).date||''));
+  for (const f of files) { log(`${fileLabel(f)}`);
+    const r = await call('getFile', {id:TRIP.id, fid:f.fid});
+    const cs = /pdf/i.test(r.mime) ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)];
+    const title = ({trip_form:'出張申請書（104）', hotel_flight_request:'海外航空券・ホテル手配申請書', flight_ticket:'航空券'})[dt(f)] || (DOC[dt(f)]||['','添付'])[1];
+    for (const c of cs) { const pg = newPage(); header(pg, title, `${(f.ai||{}).date||''}　${(f.ai||{}).vendor||''}`); fitDraw(pg, c, 60, 180, pg.c.width-120, pg.c.height-260); pages.push(pg); } }
+  if (!pages.length) throw new Error('沒有勾選任何檔案');
+  log('合成 PDF…');
+  const { jsPDF } = window.jspdf; let pdf = null;
+  pages.forEach((pg, i) => { footer(pg, `${i+1} / ${pages.length}`); const o = pg.orient === 'l' ? 'landscape' : 'portrait';
+    if (!pdf) pdf = new jsPDF({unit:'pt', format:'a4', orientation:o, compress:true}); else pdf.addPage('a4', o);
+    const [w, h] = o === 'landscape' ? [842, 595] : [595, 842]; pdf.addImage(pg.c.toDataURL('image/jpeg', 0.82), 'JPEG', 0, 0, w, h, undefined, 'FAST'); });
+  return { pdf, count: pages.length };
+}
+async function buildSubmitPdf(log, pick){
   await loadPdfLibs();
   const need = TRIP.files.filter(f => !/pdf/i.test(f.mime||'') && !f.aiError && f.ai && !('box' in f.ai));
   if (need.length) {
@@ -1203,7 +1264,7 @@ async function buildSubmitPdf(log){
       log(`舊照片補做裁切資料 ${++done}/${need.length}…`); } };
     await Promise.all([w(), w()]); await saveNow().catch(()=>{});
   }
-  const pages = [], files = TRIP.files, used = new Set();
+  const pages = [], files = pick ? TRIP.files.filter(f => pick.has(f.fid)) : TRIP.files, used = new Set();
   const fileById = id => files.find(f => f.fid === id);
   const cache = {};
   const canv = async f => {
@@ -1213,9 +1274,9 @@ async function buildSubmitPdf(log){
     return cache[f.fid] = isPdf ? await pdfToCanvases(b64ToBytes(r.data)) : [await imageToCanvas(r.data, r.mime, f.ai)];
   };
   // 1. 明細表
-  log('明細表轉 PDF…');
+  if (!pick || pick.has('x:meisai')) { log('明細表轉 PDF…');
   const m = await call('exportMeisaiPdf', {id:TRIP.id});
-  for (const c of await pdfToCanvases(b64ToBytes(m.data), 2.2)) { const pg = newPage('l'); fitDraw(pg, c, 40, 40, pg.c.width-80, pg.c.height-80, false); pages.push(pg); }
+  for (const c of await pdfToCanvases(b64ToBytes(m.data), 2.2)) { const pg = newPage('l'); fitDraw(pg, c, 40, 40, pg.c.width-80, pg.c.height-80, false); pages.push(pg); } }
   // 2. 104 出差單（依日期），3. 國外：機票飯店需求單・機票
   const byType = t => files.filter(f => (f.ai||{}).doc_type === t).sort((a,b) => ((a.ai||{}).date||'').localeCompare((b.ai||{}).date||''));
   const docPages = async (list, title) => {
@@ -1228,7 +1289,7 @@ async function buildSubmitPdf(log){
   const order = {route_search:0, flight_ticket:1, receipt:2, hotel:3, ic_record:4, other:5};
   const isK = it => it.category === '交際費';
   const seq = [...TRIP.items.map((it, i) => [it, i]).filter(([it]) => isK(it)), ...TRIP.items.map((it, i) => [it, i]).filter(([it]) => !isK(it))];
-  if (TRIP.hasKosai && (TRIP.kosai||[]).length) {
+  if (TRIP.hasKosai && (TRIP.kosai||[]).length && (!pick || pick.has('x:kosai'))) {
     log('交際費内訳書轉 PDF…');
     const k = await call('exportKosaiPdf', {id:TRIP.id});
     for (const c of await pdfToCanvases(b64ToBytes(k.data), 2.2)) { const pg = newPage('l'); fitDraw(pg, c, 40, 40, pg.c.width-80, pg.c.height-80, false); pages.push(pg); }
@@ -1255,12 +1316,13 @@ async function buildSubmitPdf(log){
     }
   }
   // 5. 沒有配到明細的檔案（機票等）放最後
-  const rest = files.filter(f => !used.has(f.fid) && (f.ai||{}).doc_type !== 'other' && !f.aiError);
+  const rest = files.filter(f => !used.has(f.fid) && (pick || ((f.ai||{}).doc_type !== 'other' && !f.aiError)));
   for (const f of rest) { log(`其他：${f.name}`); for (const c of await canv(f)) { const pg = newPage(); header(pg, DOC[(f.ai||{}).doc_type] ? DOC[f.ai.doc_type][1] : '添付', `${(f.ai||{}).date||''}　${(f.ai||{}).vendor||''}`); fitDraw(pg, c, 60, 180, pg.c.width-120, pg.c.height-260); pages.push(pg); } }
   // 組 PDF
   log('合成 PDF…');
   const { jsPDF } = window.jspdf;
   let pdf = null;
+  if (!pages.length) throw new Error('沒有勾選任何項目');
   pages.forEach((pg, i) => {
     if (i) footer(pg, `${i+1} / ${pages.length}`); else footer(pg, `1 / ${pages.length}`);
     const o = pg.orient === 'l' ? 'landscape' : 'portrait';
