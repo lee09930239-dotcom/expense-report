@@ -97,8 +97,9 @@ a{color:var(--acc)}
 .spin{width:16px;height:16px;border:2px solid #cfd6de;border-top-color:var(--acc);border-radius:50%;animation:spin .8s linear infinite;display:inline-block;flex:0 0 auto}
 .thumb.pend{border:1px dashed #b9c3ce;box-shadow:none;background:#fafbfc}
 .thumb.pend.err{border-color:var(--bad);background:var(--bad2)}
-.pdfjob{position:fixed;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:calc(96px + env(safe-area-inset-bottom));z-index:60;display:flex;gap:10px;align-items:flex-start;background:#fff;border:2px solid var(--acc);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:14px}
-.pdfjob.err{border-color:var(--bad)}.pdfjob.hide{display:none}
+.pdfjobs{position:fixed;left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));bottom:calc(96px + env(safe-area-inset-bottom));z-index:60;display:flex;flex-direction:column;gap:8px}
+.pdfjob{display:flex;gap:10px;align-items:flex-start;background:#fff;border:2px solid var(--acc);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:14px}
+.pdfjob.err{border-color:var(--bad)}
 .jobbar{position:sticky;top:calc(158px + max(var(--safe-t),20px));z-index:14;margin:-4px 0 10px}
 .selbar{position:fixed;left:0;right:0;bottom:0;z-index:35;background:#fff;box-shadow:0 -4px 16px rgba(16,32,48,.12);padding:10px 16px calc(10px + var(--safe-b));display:flex;gap:8px;align-items:center}
 .selbar .c{flex:1;font-size:14px;color:var(--mut)}
@@ -120,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30c';
+const APP_VER = '2026-11-30d';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1061,41 +1062,42 @@ function kosaiSheet(i){
 }
 
 /* ----- 輸出 ----- */
-let PDFJOB = null;   // {label, msg, state:'run'|'ok'|'err', url, name, pdf}
+let PDFJOBS = [];   // 可以同時好幾份：{id, label, msg, state:'run'|'ok'|'err', url, name, pdf}
 function pdfJobBar(){
   let el = document.getElementById('pdfjob');
-  if (!el) { el = document.createElement('div'); el.id = 'pdfjob'; document.body.appendChild(el); }
-  if (!PDFJOB) { el.className = 'pdfjob hide'; return; }
-  const j = PDFJOB; el.className = 'pdfjob ' + j.state;
-  el.innerHTML = `<div style="flex:1;min-width:0">${j.state==='run'?'<span class="spin"></span> ':''}<b>${esc(j.label)}</b><div class="mut" style="word-break:break-all">${esc(j.msg)}</div>
-    ${j.state==='ok'?`<div class="row" style="margin-top:6px"><a class="btn" href="${esc(j.url)}" target="_blank" style="min-height:36px;padding:4px 10px">開啟 Drive 檔</a><button class="btn" id="pjdl" style="min-height:36px;padding:4px 10px">再下載一次</button></div>`:''}</div>
-    ${j.state==='run'?'':'<button class="btn" id="pjx" style="min-height:36px;padding:4px 10px;flex:0 0 auto">✕</button>'}`;
-  const x = document.getElementById('pjx'); if (x) x.onclick = () => { PDFJOB = null; pdfJobBar(); };
-  const d = document.getElementById('pjdl'); if (d) d.onclick = () => j.pdf.save(j.name);
+  if (!el) { el = document.createElement('div'); el.id = 'pdfjob'; el.className = 'pdfjobs'; document.body.appendChild(el); }
+  el.innerHTML = PDFJOBS.map(j => `<div class="pdfjob ${j.state}"><div style="flex:1;min-width:0">${j.state==='run'?'<span class="spin"></span> ':''}<b>${esc(j.label)}</b><div class="mut" style="word-break:break-all">${esc(j.msg)}</div>
+    ${j.state==='ok'?`<div class="row" style="margin-top:6px"><a class="btn" href="${esc(j.url)}" target="_blank" style="min-height:36px;padding:4px 10px">開啟 Drive 檔</a><button class="btn" data-pjdl="${j.id}" style="min-height:36px;padding:4px 10px">再下載一次</button></div>`:''}</div>
+    ${j.state==='run'?'':`<button class="btn" data-pjx="${j.id}" style="min-height:36px;padding:4px 10px;flex:0 0 auto">✕</button>`}</div>`).join('');
+  el.querySelectorAll('[data-pjx]').forEach(x => x.onclick = () => { PDFJOBS = PDFJOBS.filter(j => j.id !== +x.dataset.pjx); pdfJobBar(); });
+  el.querySelectorAll('[data-pjdl]').forEach(d => d.onclick = () => { const j = PDFJOBS.find(j => j.id === +d.dataset.pjdl); if (j) j.pdf.save(j.name); });
 }
 async function runPdfJob(label, suffix, build, pick){
-  if (PDFJOB && PDFJOB.state === 'run') return toast('上一份 PDF 還在產生中，完成後再按', 3500);
-  const T = TRIP; PDFJOB = {label, msg:'準備中…', state:'run'}; pdfJobBar();
-  const log = t => { if (PDFJOB && PDFJOB.state === 'run') { PDFJOB.msg = t; pdfJobBar(); } };
+  if (PDFJOBS.some(j => j.label === label && j.state === 'run')) return toast(`${label} 還在產生中`, 3000);
+  PDFJOBS = PDFJOBS.filter(j => j.label !== label);
+  const T = TRIP, j = {id: Date.now() + Math.random(), label, msg:'準備中…', state:'run'}; j.id = Math.floor(j.id); PDFJOBS.push(j); pdfJobBar();
+  const log = t => { if (j.state === 'run') { j.msg = t; pdfJobBar(); } };
   try {
     if (TRIP === T) await saveNow().catch(()=>{});
     const {pdf, count} = await build(log, pick, T);
     const name = `${T.name}_${suffix}.pdf`;
     log('存到 Drive…'); const r = await callRetry('savePdf', {id:T.id, name, data: pdf.output('datauristring').split(',')[1]});
-    PDFJOB = {label, state:'ok', msg:`✓ 完成（${count} 頁），已存到 Drive 和下載`, url:r.url, name, pdf};
+    Object.assign(j, {state:'ok', msg:`✓ 完成（${count} 頁），已存到 Drive 和下載`, url:r.url, name, pdf});
     pdfJobBar(); pdf.save(name);
-  } catch(e){ PDFJOB = {label, state:'err', msg:'失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，等 5 分鐘）' : '')}; pdfJobBar(); }
+  } catch(e){ Object.assign(j, {state:'err', msg:'失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，等 5 分鐘）' : '')}); pdfJobBar(); }
 }
 function rOut(c){
   const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#app').innerHTML = `${payInfo().html}${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
    <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費内訳書＋交際收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。產生前可以勾選要放哪些。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p class="mut" style="margin:8px 0 0">產生時下方會有進度條，可以切到別的頁面繼續用。</p></div>
-   ${TRIP.kind==='overseas'?`<div class="card" style="border:2px solid #e0a100"><h3 style="margin:0 0 6px">✈️ 出差補助申請 PDF</h3><p class="mut">自動挑出 104 出差單＋機票。產生前可以再勾選增減。</p><button class="btn w" id="mksub">產生補助申請 PDF</button></div>`:''}
+   ${TRIP.kind==='overseas'?`<div class="card" style="border:2px solid #e0a100"><h3 style="margin:0 0 6px">✈️ 出差補助申請 PDF</h3><p class="mut">自動挑出 104 出差單＋機票。產生前可以再勾選增減。</p><button class="btn w" id="mksub">產生補助申請 PDF</button></div><button class="btn pri w" id="mkboth" style="margin-bottom:12px">📄＋✈️ 兩份一起產生</button>`:''}
    <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">已用 App 裡的資料自動填好（不用再填），提交用 PDF 也已經包含。只有要另外交 Excel 檔時才需要下載。</p><button class="btn w" data-x="exportMeisai">下載已填好的 Excel</button></div>
    ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">已自動填好，提交用 PDF 也已經包含。要另交 Excel 檔時才下載。</p><button class="btn w" data-x="exportKosai">下載已填好的 Excel</button></div>`:''}</div>
    <p id="exmsg" class="mut" style="padding:0 4px"></p>`;
   if ($('#mksub')) $('#mksub').onclick = () => pickSheet('subsidy', pick => runPdfJob('✈️ 出差補助申請 PDF', '出張補助申請', buildSubsidyPdf, pick));
   $('#mkpdf').onclick = () => pickSheet('submit', pick => runPdfJob('📄 提交用 PDF', '提出用', buildSubmitPdf, pick));
+  if ($('#mkboth')) $('#mkboth').onclick = () => pickSheet('submit', p1 => setTimeout(() => pickSheet('subsidy', p2 => {
+    runPdfJob('📄 提交用 PDF', '提出用', buildSubmitPdf, p1); runPdfJob('✈️ 出差補助申請 PDF', '出張補助申請', buildSubsidyPdf, p2); }), 350));
   $$('[data-x]').forEach(b => b.onclick = async () => {
     b.disabled = true; $('#exmsg').textContent = '產生中…';
     try { await saveNow(); const r = await call(b.dataset.x, {id:TRIP.id});
