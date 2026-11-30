@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30i';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30j';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -353,6 +353,7 @@ function readDoc_(b64, mime, kind) {
  "amount": 數字(含稅總額, 原幣),
  "amount_jpy": 數字或 null（單據上另外印有日圓金額時一定要填：例如海外刷卡單印「外幣金額 JPY: 78,922.00」「Transaction Currency: JPY」、DCC、信用卡明細的日圓請款額。照片裡有好幾張單據時，也要看每一張；沒有就 null）,
  "currency": "JPY 或其他 ISO 代碼",
+ "fx_rate": 數字或 null（單據上有印匯率時：1 單位外幣＝幾日圓，例如刷卡單的 Exchange Rate；沒有就 null）,
  "t_number": "日本的適格請求書登録番号（T 開頭＋13 碼數字），沒有就空字串",
  "invoice_no": "台灣統一發票／電子發票號碼（2 個英文字母＋8 碼數字，例如 HU-61104976，照原樣含連字號）；其他國家的收據號碼也可；沒有填 null",
  "from": "出發站/地點", "to": "到達站/地點",

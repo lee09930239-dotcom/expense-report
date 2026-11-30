@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30m';
+const APP_VER = '2026-11-30n';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -430,7 +430,7 @@ function rFiles(){
      const empty = t => `<div class="card empty" style="padding:14px">${t}</div>`;
      return `${head('📝 出差單・申請書', `104 出差單${TRIP.kind==='overseas'?'、BPM 海外機票飯店需求單':''}`, 'trip_form', '上傳出差單')}${fm.length?`<div class="thumbs">${fm.map(card).join('')}</div>`:empty('還沒有出差單')}
      ${head('🧾 收據', '收據、IC 卡紀錄、機票、住宿', '', '上傳收據')}${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:empty('還沒有收據')}
-     ${head('🗺 路線・地圖', '碳盤查用，不算金額（金額以 IC 卡紀錄／收據為準）', 'route_search', '上傳地圖')}${rt.length?`<div class="thumbs">${rt.map(card).join('')}</div>`:empty('還沒有地圖')}
+     ${head('🗺 路線・地圖', '碳盤查用，不算金額（金額以 IC 卡紀錄／收據為準）' + (TRIP.kind==='overseas' ? '。機票的燃油／碳排：<a href="https://icec.icao.int/calculator" target="_blank">🛫 ICAO 計算</a>，截圖後上傳到這區' : ''), 'route_search', '上傳地圖')}${rt.length?`<div class="thumbs">${rt.map(card).join('')}</div>`:empty('還沒有地圖')}
      <input type="file" id="upsec" class="hide" multiple accept="image/*,application/pdf">`; })()}`;
   const pk = SEL && SEL.kind==='files';
   { let h = ''; $$('[data-uph]').forEach(b => b.onclick = () => { h = b.dataset.uph; $('#upsec').click(); });
@@ -746,9 +746,15 @@ async function getRate(cur, date){
 }
 async function autoRates(){
   if (RATE_BUSY || !TRIP) return;
-  TRIP.items.forEach(it => { if (it.rate && it.rateSrc && !/みずほ/.test(it.rateSrc)) { it.rate = ''; it.rateSrc = ''; } });   // 舊的自動匯率（台銀等）→ 改用みずほ重抓
+  let FXCH = false;
+  // 收據上有印匯率 → 用收據的（不動）
+  TRIP.items.forEach(it => { if (!it.currency || it.currency === 'JPY' || it.jpyFixed || it.rateSrc === '手動') return;
+    const fx = (it.fids||[]).map(fid => (TRIP.files.find(f => f.fid === fid)||{}).ai).find(a => a && +a.fx_rate > 0);
+    if (fx && (+it.rate !== +fx.fx_rate || it.rateSrc !== '收據')) { it.rate = +fx.fx_rate; it.rateSrc = '收據'; FXCH = true; } });
+  // 舊的自動匯率（台銀等）→ 改用みずほ重抓；收據上的、手動填的不動
+  TRIP.items.forEach(it => { if (it.rate && it.rateSrc && !/みずほ|收據|手動/.test(it.rateSrc)) { it.rate = ''; it.rateSrc = ''; } });
   const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate && !it.jpyFixed);
-  if (!need.length) return; RATE_BUSY = true; let n = 0, err = '';
+  if (!need.length) { if (FXCH) { await saveNow().catch(()=>{}); render(); } return; } RATE_BUSY = true; let n = 0, err = '';
   const memo = {};
   for (const it of need) {
     const k = it.currency + '|' + (it.date||'');
