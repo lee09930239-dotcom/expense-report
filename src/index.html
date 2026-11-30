@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30f';
+const APP_VER = '2026-11-30g';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1089,18 +1089,46 @@ async function runPdfJob(label, suffix, build, pick){
     pdfJobBar(); pdf.save(name);
   } catch(e){ Object.assign(j, {state:'err', msg:'失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，等 5 分鐘）' : '')}); pdfJobBar(); }
 }
+function sheetCard(kind, title, xact){
+  const man = !!((TRIP.sheetOverride||{})[kind]);
+  return `<div class="card" ${man?'style="border:2px solid #e0a100"':''}><h3 style="margin:0 0 6px">${title}</h3>
+    <p class="mut">${man ? '✏️ <b>目前用你手動修改的版本</b>（提交用 PDF、下載都用這份）。之後在 App 裡改明細不會再反映，要反映請按「還原成自動」。' : '已用 App 裡的資料自動填好，提交用 PDF 也已經包含。有小地方想調整：線上編輯，或下載 Excel 改好再上傳。'}</p>
+    <div class="row" style="flex-wrap:wrap"><button class="btn" data-x="${xact}">⬇️ 下載 Excel</button><button class="btn" data-ed="${kind}">✏️ 線上編輯</button><button class="btn" data-us="${kind}">⬆️ 上傳改好的 Excel</button>${man?`<button class="btn danger" data-rs="${kind}">↩︎ 還原成自動</button>`:''}</div>
+    <p class="mut" id="sm_${kind}" style="margin:6px 0 0"></p></div>`;
+}
+function bindSheetCards(){
+  const say = (k, t) => { const el = document.getElementById('sm_' + k); if (el) el.innerHTML = t; };
+  $$('[data-ed]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.ed, w = window.open('', '_blank');   // 先開視窗（避免被擋），拿到網址再導過去
+    say(k, '<span class="spin"></span> 準備試算表…');
+    try { await saveNow(); const r = await callRetry('editSheet', {id:TRIP.id, kind:k}); TRIP.sheetOverride = r.sheetOverride;
+      if (w) w.location.href = r.url; else window.open(r.url, '_blank');
+      render(); say(k, `已在新分頁打開 Google 試算表，改完直接關掉就好（自動存檔）。<a href="${esc(r.url)}" target="_blank">再打開一次</a>`);
+    } catch(e){ if (w) w.close(); say(k, '失敗：' + esc(e.message)); } });
+  let upKind = '';
+  $$('[data-us]').forEach(b => b.onclick = () => { upKind = b.dataset.us; $('#upsheet').click(); });
+  if ($('#upsheet')) $('#upsheet').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const k = upKind;
+    say(k, '<span class="spin"></span> 上傳中…');
+    try { const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.onerror = rej; fr.readAsDataURL(f); });
+      const r = await callRetry('uploadSheet', {id:TRIP.id, kind:k, data}); TRIP.sheetOverride = r.sheetOverride; render(); toast('✓ 已換成你上傳的版本，之後輸出都用這份', 3500);
+    } catch(err){ say(k, '上傳失敗：' + esc(err.message)); } };
+  $$('[data-rs]').forEach(b => b.onclick = async () => { const k = b.dataset.rs;
+    if (!window.confirm('還原成自動？之後會照 App 裡的明細重新產生（手動改的內容不會帶過去）')) return;
+    try { const r = await call('resetSheet', {id:TRIP.id, kind:k}); TRIP.sheetOverride = r.sheetOverride; render(); toast('已還原成自動產生'); } catch(e){ toast(e.message); } });
+}
 function rOut(c){
   const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#app').innerHTML = `${payInfo().html}${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
    <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費内訳書＋交際收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。產生前可以勾選要放哪些。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p class="mut" style="margin:8px 0 0">產生時下方會有進度條，可以切到別的頁面繼續用。</p></div>
    ${TRIP.kind==='overseas'?`<div class="card" style="border:2px solid #e0a100"><h3 style="margin:0 0 6px">✈️ 出差補助申請 PDF</h3><p class="mut">自動挑出 104 出差單＋機票。產生前可以再勾選增減。</p><button class="btn w" id="mksub">產生補助申請 PDF</button></div><button class="btn pri w" id="mkboth" style="margin-bottom:12px">📄＋✈️ 兩份一起產生</button>`:''}
-   <div class="grid"><div class="card"><h3 style="margin:0 0 6px">📊 出張旅費明細表</h3><p class="mut">已用 App 裡的資料自動填好（不用再填），提交用 PDF 也已經包含。只有要另外交 Excel 檔時才需要下載。</p><button class="btn w" data-x="exportMeisai">下載已填好的 Excel</button></div>
-   ${TRIP.hasKosai?`<div class="card"><h3 style="margin:0 0 6px">🍽 交際費内訳書</h3><p class="mut">已自動填好，提交用 PDF 也已經包含。要另交 Excel 檔時才下載。</p><button class="btn w" data-x="exportKosai">下載已填好的 Excel</button></div>`:''}</div>
+   <div class="grid">${sheetCard('meisai', '📊 出張旅費明細表', 'exportMeisai')}${TRIP.hasKosai ? sheetCard('kosai', '🍽 交際費内訳書', 'exportKosai') : ''}</div>
+   <input type="file" id="upsheet" class="hide" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
    <p id="exmsg" class="mut" style="padding:0 4px"></p>`;
   if ($('#mksub')) $('#mksub').onclick = () => pickSheet('subsidy', pick => runPdfJob('✈️ 出差補助申請 PDF', '出張補助申請', buildSubsidyPdf, pick));
   $('#mkpdf').onclick = () => pickSheet('submit', pick => runPdfJob('📄 提交用 PDF', '提出用', buildSubmitPdf, pick));
   if ($('#mkboth')) $('#mkboth').onclick = () => pickSheet('submit', p1 => setTimeout(() => pickSheet('subsidy', p2 => {
     runPdfJob('📄 提交用 PDF', '提出用', buildSubmitPdf, p1); runPdfJob('✈️ 出差補助申請 PDF', '出張補助申請', buildSubsidyPdf, p2); }), 350));
+  bindSheetCards();
   $$('[data-x]').forEach(b => b.onclick = async () => {
     b.disabled = true; $('#exmsg').textContent = '產生中…';
     try { await saveNow(); const r = await call(b.dataset.x, {id:TRIP.id});
@@ -1207,7 +1235,7 @@ function trimWhite(c){
 
 // A4 頁面（150dpi）
 const A4 = { p:[1240,1754], l:[1754,1240] };
-function newPage(orient='p'){ const [w,h] = A4[orient], c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,w,h); return {c, x, orient}; }
+function newPage(orient='p', k=1){ const [w,h] = A4[orient].map(v => Math.round(v*k)), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,w,h); return {c, x, orient, hi: k > 1}; }
 function fitDraw(pg, src, X, Y, W, H, frame=true){
   const k = Math.min(W/src.width, H/src.height, 2.2), w = src.width*k, h = src.height*k, x = X + (W-w)/2, y = Y + (H-h)/2;
   pg.x.drawImage(src, x, y, w, h);
@@ -1263,7 +1291,7 @@ async function buildSubsidyPdf(log, pick, T = TRIP){
   const { jsPDF } = window.jspdf; let pdf = null;
   pages.forEach((pg, i) => { footer(pg, `${i+1} / ${pages.length}`); const o = pg.orient === 'l' ? 'landscape' : 'portrait';
     if (!pdf) pdf = new jsPDF({unit:'pt', format:'a4', orientation:o, compress:true}); else pdf.addPage('a4', o);
-    const [w, h] = o === 'landscape' ? [842, 595] : [595, 842]; pdf.addImage(pg.c.toDataURL('image/jpeg', 0.82), 'JPEG', 0, 0, w, h, undefined, 'FAST'); });
+    const [w, h] = o === 'landscape' ? [842, 595] : [595, 842]; pdf.addImage(pg.c.toDataURL('image/jpeg', pg.hi ? 0.95 : 0.88), 'JPEG', 0, 0, w, h, undefined, 'FAST'); });
   return { pdf, count: pages.length };
 }
 async function buildSubmitPdf(log, pick, T = TRIP){
@@ -1289,7 +1317,7 @@ async function buildSubmitPdf(log, pick, T = TRIP){
   // 1. 明細表
   if (!pick || pick.has('x:meisai')) { log('明細表轉 PDF…');
   const m = await callRetry('exportMeisaiPdf', {id:T.id});
-  for (const c of await pdfToCanvases(b64ToBytes(m.data), 2.2)) { const pg = newPage('l'); fitDraw(pg, c, 40, 40, pg.c.width-80, pg.c.height-80, false); pages.push(pg); } }
+  for (const c of await pdfToCanvases(b64ToBytes(m.data), 4.4)) { const pg = newPage('l', 2); fitDraw(pg, c, 80, 80, pg.c.width-160, pg.c.height-160, false); pages.push(pg); } }
   // 2. 104 出差單（依日期），3. 國外：機票飯店需求單・機票
   const byType = t => files.filter(f => (f.ai||{}).doc_type === t).sort((a,b) => ((a.ai||{}).date||'').localeCompare((b.ai||{}).date||''));
   const docPages = async (list, title) => {
@@ -1305,7 +1333,7 @@ async function buildSubmitPdf(log, pick, T = TRIP){
   if (T.hasKosai && (T.kosai||[]).length && (!pick || pick.has('x:kosai'))) {
     log('交際費内訳書轉 PDF…');
     const k = await callRetry('exportKosaiPdf', {id:T.id});
-    for (const c of await pdfToCanvases(b64ToBytes(k.data), 2.2)) { const pg = newPage('l'); fitDraw(pg, c, 40, 40, pg.c.width-80, pg.c.height-80, false); pages.push(pg); }
+    for (const c of await pdfToCanvases(b64ToBytes(k.data), 4.4)) { const pg = newPage('l', 2); fitDraw(pg, c, 80, 80, pg.c.width-160, pg.c.height-160, false); pages.push(pg); }
   }
   for (const [it, i] of seq){
     const ev = (it.fids||[]).map(fileById).filter(Boolean).sort((a,b) => (order[(a.ai||{}).doc_type]??9) - (order[(b.ai||{}).doc_type]??9));
@@ -1341,7 +1369,7 @@ async function buildSubmitPdf(log, pick, T = TRIP){
     const o = pg.orient === 'l' ? 'landscape' : 'portrait';
     if (!pdf) pdf = new jsPDF({unit:'pt', format:'a4', orientation:o, compress:true}); else pdf.addPage('a4', o);
     const [w, h] = o === 'landscape' ? [842, 595] : [595, 842];
-    pdf.addImage(pg.c.toDataURL('image/jpeg', 0.82), 'JPEG', 0, 0, w, h, undefined, 'FAST');
+    pdf.addImage(pg.c.toDataURL('image/jpeg', pg.hi ? 0.95 : 0.88), 'JPEG', 0, 0, w, h, undefined, 'FAST');
   });
   return { pdf, count: pages.length };
 }

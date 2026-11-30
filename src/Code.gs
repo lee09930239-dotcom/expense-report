@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30c';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30d';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -61,6 +61,9 @@ function api(action, payload, code) {
       case 'deleteTrips': return deleteTrips_(payload);
       case 'reread':     return reread_(payload);
       case 'rate':       return rate_(payload);
+      case 'editSheet':  return editSheet_(payload);
+      case 'uploadSheet': return uploadSheet_(payload);
+      case 'resetSheet': return resetSheet_(payload);
       case 'exportMeisai': return exportMeisai_(payload.id);
       case 'exportKosai':  return exportKosai_(payload.id);
       case 'exportMeisaiPdf': return exportMeisaiPdf_(payload.id);
@@ -223,6 +226,7 @@ function saveTrip_(trip) {
     } else {
       const cur = loadTrip_(trip.id);
       trip.files = cur.files;            // 檔案清單以伺服器為準
+      trip.sheetOverride = cur.sheetOverride || {};   // 手動修改的明細表／内訳書（只由 editSheet/uploadSheet/resetSheet 改）
     }
     trip.updated = new Date().toISOString();
     writeTrip_(trip);
@@ -463,11 +467,46 @@ function botRate_(from, date) {
 }
 
 /* ---------- 輸出：出張旅費明細表 ---------- */
-function exportMeisai_(id) { const b = buildMeisai_(id); return exportXlsx_(b.file, b.name); }
+function exportMeisai_(id) { const b = sheetFor_(id, 'meisai'); return exportXlsx_(b.file, b.name); }
+/* ---------- 手動修改版本：線上編輯 Google 試算表，或上傳改好的 Excel；之後輸出都用這份 ---------- */
+const SHEET_KIND = { meisai: { build: id => buildMeisai_(id), label: '出張旅費明細表' }, kosai: { build: id => buildKosai_(id), label: '交際費内訳書' } };
+function overrideFile_(trip, kind) {
+  const fid = (trip.sheetOverride || {})[kind]; if (!fid) return null;
+  try { const f = DriveApp.getFileById(fid); return f.isTrashed() ? null : f; } catch (e) { return null; }
+}
+function sheetFor_(id, kind) {
+  const trip = loadTrip_(id), f = overrideFile_(trip, kind);
+  if (f) return { file: f, name: SHEET_KIND[kind].label + '_' + trip.name, manual: true };
+  return SHEET_KIND[kind].build(id);
+}
+function setOverride_(id, kind, fid) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { const t = loadTrip_(id); t.sheetOverride = t.sheetOverride || {}; if (fid) t.sheetOverride[kind] = fid; else delete t.sheetOverride[kind]; writeTrip_(t); return t; }
+  finally { lock.releaseLock(); }
+}
+function editSheet_(p) {
+  if (!SHEET_KIND[p.kind]) throw new Error('bad kind');
+  const trip = loadTrip_(p.id); let f = overrideFile_(trip, p.kind);
+  if (!f) { const b = SHEET_KIND[p.kind].build(p.id); f = b.file; f.setName(b.name + '（手動修改）'); setOverride_(p.id, p.kind, f.getId()); }
+  return { ok: true, url: 'https://docs.google.com/spreadsheets/d/' + f.getId() + '/edit', sheetOverride: loadTrip_(p.id).sheetOverride };
+}
+function uploadSheet_(p) {
+  if (!SHEET_KIND[p.kind]) throw new Error('bad kind');
+  const trip = loadTrip_(p.id), folder = tripFolder_(p.id), name = SHEET_KIND[p.kind].label + '_' + trip.name + '（手動修改）';
+  const xl = folder.createFile(Utilities.newBlob(Utilities.base64Decode(p.data), MimeType.MICROSOFT_EXCEL, name + '.xlsx'));
+  const conv = Drive.Files.copy({ name: name, mimeType: MimeType.GOOGLE_SHEETS, parents: [folder.getId()] }, xl.getId());
+  const old = overrideFile_(trip, p.kind); if (old && old.getId() !== conv.id) old.setTrashed(true);
+  const t = setOverride_(p.id, p.kind, conv.id);
+  return { ok: true, url: 'https://docs.google.com/spreadsheets/d/' + conv.id + '/edit', sheetOverride: t.sheetOverride };
+}
+function resetSheet_(p) {
+  const t = setOverride_(p.id, p.kind, null);
+  return { ok: true, sheetOverride: t.sheetOverride || {} };
+}
 
 // 明細表轉成 PDF（給「提交用 PDF」的第一頁）
 function exportMeisaiPdf_(id) {
-  const b = buildMeisai_(id);
+  const b = sheetFor_(id, 'meisai');
   const ss = SpreadsheetApp.openById(b.file.getId());
   const gid = ss.getSheets()[0].getSheetId();
   const url = 'https://docs.google.com/spreadsheets/d/' + b.file.getId() + '/export?format=pdf&size=A4&portrait=false&fitw=true'
@@ -571,10 +610,10 @@ function buildMeisai_(id) {
 }
 
 /* ---------- 輸出：交際費内訳書（勾選有交際才用） ---------- */
-function exportKosai_(id) { const b = buildKosai_(id); return exportXlsx_(b.file, b.name); }
+function exportKosai_(id) { const b = sheetFor_(id, 'kosai'); return exportXlsx_(b.file, b.name); }
 // 交際費内訳書轉 PDF（放進提交用 PDF）
 function exportKosaiPdf_(id) {
-  const b = buildKosai_(id);
+  const b = sheetFor_(id, 'kosai');
   const gid = SpreadsheetApp.openById(b.file.getId()).getSheets()[0].getSheetId();
   const url = 'https://docs.google.com/spreadsheets/d/' + b.file.getId() + '/export?format=pdf&size=A4&portrait=false&fitw=true'
     + '&gridlines=false&printtitle=false&sheetnames=false&pagenum=UNDEFINED&fzr=false&gid=' + gid
