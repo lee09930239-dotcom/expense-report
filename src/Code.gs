@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30f';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30g';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -76,6 +76,7 @@ function api(action, payload, code) {
       case 'delRoute':   return delRoute_(payload);
       case 'thumb':      return thumb_(payload);
       case 'savePdf':    return savePdf_(payload);
+      case 'savePdfPart': return savePdfPart_(payload);
       default: return { ok: false, error: 'unknown action ' + action };
     }
   } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
@@ -595,6 +596,21 @@ function savePdf_(p) {
   return { ok: true, url: f.getUrl() };
 }
 
+// 大 PDF 分段上傳（一次傳太大手機會斷線）：每段先存成暫存檔，最後一段到了再合併
+function savePdfPart_(p) {
+  const folder = tripFolder_(p.id), tag = '.part_' + p.key + '_';
+  folder.createFile(Utilities.newBlob(Utilities.base64Decode(p.data), 'application/octet-stream', tag + ('000' + p.idx).slice(-3)));
+  if (+p.idx < +p.total - 1) return { ok: true, part: +p.idx };
+  const parts = [], it = folder.searchFiles("title contains '" + tag + "'");
+  while (it.hasNext()) parts.push(it.next());
+  if (parts.length < +p.total) throw new Error('分段不齊（' + parts.length + '/' + p.total + '），請重存');
+  parts.sort((a, b) => a.getName().localeCompare(b.getName()));
+  let bytes = []; parts.forEach(f => { bytes = bytes.concat(f.getBlob().getBytes()); });
+  const old = folder.getFilesByName(p.name); while (old.hasNext()) old.next().setTrashed(true);
+  const f = folder.createFile(Utilities.newBlob(bytes, 'application/pdf', p.name));
+  parts.forEach(x => x.setTrashed(true));
+  return { ok: true, url: f.getUrl() };
+}
 function buildMeisai_(id) {
   const trip = loadTrip_(id);
   const tpl = PropertiesService.getScriptProperties().getProperty('TPL_MEISAI_ID');
