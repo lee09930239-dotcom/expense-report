@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-11-30d';
+const APP_VER = '2026-11-30e';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -341,8 +341,7 @@ function checks(){
       if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖 → 點這裡，按「📎 上傳這筆的地圖」']);
       if (RAIL.includes(it.subcategory) && !it.km && !proofs.includes('route_search')) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
-    if (it.currency && it.currency!=='JPY' && !it.rate) out.push(['warn', n, '匯率自動抓取中…（抓不到請到明細手動填）']);
-  });
+    });
   if (t.kind==='overseas') {
     if (!t.items.some(it => it.subcategory==='飛行機(国際便)')) out.push(['bad','國際線機票','明細裡還沒有 飛行機(国際便)']);
     if (!has('hotel_flight_request')) out.push(['bad','BPM 海外機票飯店需求單','國外出差必附']);

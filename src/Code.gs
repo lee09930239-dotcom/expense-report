@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-11-30a';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-11-30b';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -550,15 +550,14 @@ function buildMeisai_(id) {
     if (it.date) sh.getRange('F' + r).setValue(toDate_(it.date)).setNumberFormat('m/d');
     if (it.dateEnd || it.date) sh.getRange('G' + r).setValue(toDate_(it.dateEnd || it.date)).setNumberFormat('m/d');
     sh.getRange('H' + r).setValue(it.desc || '');
-    // 用日圓刷卡（單據上有實際日圓金額）→ 報表當日圓；其他外幣維持原幣＋匯率
+    // 用日圓刷卡（單據上有實際日圓金額）→ 報表當日圓；其他外幣只填現地通貨＋原幣金額
     const foreign = it.currency && it.currency !== 'JPY' && !(Number(it.jpyFixed) > 0);
     if (Number(it.jpyFixed) > 0 && it.currency && it.currency !== 'JPY') {
       sh.getRange('I' + r).setValue(Math.round(Number(it.jpyFixed)));
     } else if (foreign) {
       sh.getRange('L' + r).setValue(it.currency);          // 現地通貨
-      sh.getRange('M' + r).setValue(Number(it.rate) || 0);  // 為替レート
       sh.getRange('N' + r).setValue(Number(it.amount) || 0); // 支払額（原幣）
-      sh.getRange('I' + r).setValue(Math.round((Number(it.amount) || 0) * (Number(it.rate) || 0)));
+      // 為替レート（M）和日圓金額（I）留空：由財務依公司匯率換算
     } else {
       sh.getRange('I' + r).setValue(Number(it.amount) || 0);
     }
