@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-02a';
+const APP_VER = '2026-12-02b';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -139,7 +139,7 @@ const DOC = {receipt:['🧾','領收書'],ic_record:['💳','IC卡紀錄'],route
 /* ===== 狀態 ===== */
 const ls = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
 // 預設伺服器網址（GAS /exec）：填在這裡，使用者只要輸入登入碼
-const DEFAULT_API = '';
+const DEFAULT_API = 'https://script.google.com/macros/s/AKfycby8TUfWmjIDeyOs15pMX2wnV_Fy-YyW5N3zqIssTFTbfGHohefyOoaOFwsXNAnEgahjoA/exec';
 let CODE = ls.get('exp_code')||'', API_URL = ls.get('exp_api')||DEFAULT_API, CFG = {};
 let TRIP = null, TAB = ls.get('exp_tab')||'check', saveTimer = null;
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
