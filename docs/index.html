@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-01a';
+const APP_VER = '2026-12-02a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -138,7 +138,9 @@ const DOC = {receipt:['🧾','領收書'],ic_record:['💳','IC卡紀錄'],route
 
 /* ===== 狀態 ===== */
 const ls = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
-let CODE = ls.get('exp_code')||'', API_URL = ls.get('exp_api')||'', CFG = {};
+// 預設伺服器網址（GAS /exec）：填在這裡，使用者只要輸入登入碼
+const DEFAULT_API = '';
+let CODE = ls.get('exp_code')||'', API_URL = ls.get('exp_api')||DEFAULT_API, CFG = {};
 let TRIP = null, TAB = ls.get('exp_tab')||'check', saveTimer = null;
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -153,6 +155,17 @@ function call(action, payload){
   if (!API_URL) return Promise.reject(new Error('請先設定伺服器網址'));
   return fetch(API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action, payload, code:CODE})})
     .then(r => r.json()).then(r => { if(!r.ok) throw new Error(r.error); return r; });
+}
+// 登入用：最多等 25 秒，錯誤訊息改成看得懂的
+function loginPing(){
+  return Promise.race([call('ping'), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 25000))])
+    .catch(e => {
+      const m = String(e && e.message || e);
+      if (/登入碼錯誤/.test(m)) throw new Error('登入碼不對，請重新輸入');
+      if (/timeout/.test(m)) throw new Error('伺服器沒有回應，請稍後再按一次登入');
+      if (/伺服器網址/.test(m)) throw new Error(m);
+      throw new Error('連不到伺服器，請確認網路後再按一次登入（' + m.slice(0, 60) + '）');
+    });
 }
 
 /* ===== 共用 UI ===== */
@@ -180,18 +193,36 @@ const inp = (id, v='', type='text', extra='') => `<input class="i" id="${id}" ty
 const sel = (id, opts, v) => `<select class="i" id="${id}">${opts.map(o => `<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
 
 /* ===== 登入 ===== */
-function viewLogin(){
+function viewLogin(msg){
   hideTrip(); bar('経費精算');
+  const showApi = !embedded() && (!DEFAULT_API || (API_URL && API_URL !== DEFAULT_API));
   $('#app').innerHTML = `<div class="card" style="max-width:440px;margin:30px auto">
     <div style="text-align:center;font-size:44px">🧾</div><h2 style="text-align:center;margin:4px 0 14px">経費精算</h2>
-    ${embedded() ? '' : field('伺服器網址（GAS /exec）', inp('api', API_URL, 'url', 'placeholder="https://script.google.com/macros/s/…/exec"'))}
-    ${field('登入碼', inp('code', CODE, 'password'))}
-    <p><button class="btn pri w" id="go">登入</button></p></div>`;
-  $('#go').onclick = async () => {
-    CODE = $('#code').value.trim(); if (!embedded()) API_URL = $('#api').value.trim();
-    $('#go').disabled = true;
-    try { CFG = await call('ping'); ls.set('exp_code', CODE); ls.set('exp_api', API_URL); viewList(); checkUpdate(false); }
-    catch(e){ toast(e.message); $('#go').disabled = false; }
+    <form id="lf" autocomplete="off">
+    ${field('登入碼', inp('code', '', 'password', 'autocomplete="current-password" enterkeyhint="go"'))}
+    <div id="lerr" style="color:var(--bad);min-height:1.4em;margin:6px 0;font-weight:600">${esc(msg||'')}</div>
+    <p style="margin:0"><button class="btn pri w" id="go" type="submit">登入</button></p>
+    ${embedded() ? '' : `<details style="margin-top:14px" ${showApi?'open':''}><summary class="mut" style="cursor:pointer">伺服器網址${DEFAULT_API?'（已內建，通常不用改）':''}</summary>
+      ${inp('api', API_URL, 'url', 'placeholder="https://script.google.com/macros/s/…/exec"')}
+      ${DEFAULT_API ? '<button class="btn" type="button" id="apiReset" style="margin-top:6px;min-height:36px;padding:4px 12px">用內建網址</button>' : ''}</details>`}
+    </form></div>`;
+  const codeEl = $('#code'), err = $('#lerr');
+  setTimeout(() => codeEl.focus(), 50);
+  codeEl.oninput = () => { err.textContent = ''; };
+  if ($('#apiReset')) $('#apiReset').onclick = () => { $('#api').value = DEFAULT_API; };
+  $('#lf').onsubmit = async ev => {
+    ev.preventDefault();
+    const code = codeEl.value.trim();
+    if (!code) { err.textContent = '請輸入登入碼'; codeEl.focus(); return; }
+    CODE = code; if (!embedded()) API_URL = ($('#api').value.trim() || DEFAULT_API);
+    if (!embedded() && !API_URL) { err.textContent = '請先填伺服器網址'; $('#api').closest('details').open = true; return; }
+    $('#go').disabled = true; $('#go').textContent = '登入中…'; err.textContent = '';
+    try { CFG = await loginPing(); ls.set('exp_code', CODE); ls.set('exp_api', API_URL === DEFAULT_API ? '' : API_URL); viewList(); checkUpdate(false); }
+    catch(e){
+      ls.set('exp_code', ''); CODE = '';
+      err.textContent = e.message; $('#go').disabled = false; $('#go').textContent = '登入';
+      codeEl.value = ''; codeEl.focus();
+    }
   };
 }
 
@@ -1497,7 +1528,7 @@ async function applyUpdate(){
 
 /* ===== 啟動 ===== */
 if ('serviceWorker' in navigator && !embedded() && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
-(CODE && (embedded() || API_URL)) ? call('ping').then(r => { CFG = r; viewList(); checkUpdate(false); }).catch(viewLogin) : viewLogin();
+(CODE && (embedded() || API_URL)) ? loginPing().then(r => { CFG = r; viewList(); checkUpdate(false); }).catch(e => viewLogin(/登入碼/.test(e.message) ? '登入碼已變更，請重新輸入' : e.message)) : viewLogin();
 </script>
 </body>
 </html>
