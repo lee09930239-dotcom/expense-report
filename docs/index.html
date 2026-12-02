@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-01a';
+const APP_VER = '2026-12-02a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -728,10 +728,21 @@ function applyAI(file){
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
       amount:a.doc_type==='route_search'?'':a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
     setActualYen(items[items.length-1], a.amount_jpy);
+    splitLodgingTax(items[items.length-1], a, file);
     { const ni = items[items.length-1], used = new Set(items.flatMap(it => it.fids||[]));
       if (ni.from && ni.to) TRIP.files.forEach(f => { const r = f.ai||{}; if (r.doc_type === 'route_search' && !used.has(f.fid) && sameRoute(ni, r)) { ni.fids.push(f.fid); if (!ni.km && r.distance_km) ni.km = r.distance_km; } }); }
     if (a.category==='交際費' && TRIP.hasKosai) TRIP.kosai.push({date:a.date, place:a.vendor||'', amount:jpy(items[items.length-1])||'', total:a.people||'', tnum:a.t_number||a.invoice_no||'', project:CFG.project||''});
   }
+}
+
+// 日本住宿收據上的宿泊税・入湯税 → 拆成「宿泊費／宿泊税」另一筆（和範例明細表一樣），主筆扣掉
+function splitLodgingTax(ni, a, file){
+  if (a.category !== '宿泊費' || (a.currency && a.currency !== 'JPY') || /海外ホテル/.test(a.subcategory||'')) return;
+  const tx = (a.local_taxes||[]).filter(t => +t.amount > 0); if (!tx.length) return;
+  const sum = tx.reduce((s, t) => s + +t.amount, 0); if (!(+ni.amount > sum)) return;
+  ni.amount = +ni.amount - sum;
+  tx.forEach(t => TRIP.items.push({ category:'宿泊費', subcategory:'宿泊税', date:ni.date, dateEnd:ni.dateEnd, from:'', to:'', desc:/入湯/.test(t.name||'') ? '入湯税' : (a.vendor||'宿泊税'),
+    amount:+t.amount, currency:'JPY', rate:'', km:'', tnum:'', time:'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true }));
 }
 
 /* ----- 外幣明細自動抓匯率：照公司辦法用みずほ銀行 公示仲値（TTM），明細表換算成日圓 ----- */
@@ -1439,6 +1450,7 @@ async function buildSubmitPdf(log, pick, T = TRIP){
     const ev = (it.fids||[]).map(fileById).filter(Boolean).sort((a,b) => (order[(a.ai||{}).doc_type]??9) - (order[(b.ai||{}).doc_type]??9));
     { const seen = new Set(); for (let j = ev.length-1; j >= 0; j--) { const x = ev[j].ai||{};   // 同一張照片傳兩次 → PDF 只放一次
         const k = x.time ? [x.doc_type, x.date, x.time, x.amount].join('|') : ev[j].fid; if (seen.has(k)) { used.add(ev[j].fid); ev.splice(j, 1); } else seen.add(k); } }
+    if (it.subcategory === '宿泊税') { for (let j = ev.length-1; j >= 0; j--) if (used.has(ev[j].fid)) ev.splice(j, 1); }   // 從住宿收據拆出來的宿泊税：收據已經印在住宿那筆，不重複
     if (!ev.length) continue;
     log(`#${i+1} ${it.desc||it.subcategory}`);
     const imgs = []; for (const f of ev) { used.add(f.fid); for (const c of await canv(f)) imgs.push(c); }
