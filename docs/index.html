@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03b';
+const APP_VER = '2026-12-03c';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1223,11 +1223,41 @@ function bindSheetCards(){
     if (!window.confirm('還原成自動？之後會照 App 裡的明細重新產生（手動改的內容不會帶過去）')) return;
     try { const r = await call('resetSheet', {id:TRIP.id, kind:k}); TRIP.sheetOverride = r.sheetOverride; render(); toast('已還原成自動產生'); } catch(e){ toast(e.message); } });
 }
+// 交際費：BPM 要填的說明文字（財務規定：彙總說明＝交際日＋交際費用申請，不寫對象姓名；發票明細＝稅率-日期-飲食代(X人)）
+function kosaiTexts(){
+  const ymd = d => (d||'').replace(/-/g, ''), sl = d => (d||'').replace(/-/g, '/');
+  const rate = k => { const it = TRIP.items.find(x => x.category === '交際費' && x.date === k.date && nameNear(x.vendor||x.desc, k.place)); return /8/.test((it||{}).subcategory||'') ? '8%' : '10%'; };
+  const rows = (TRIP.kosai||[]).filter(k => k.date).slice().sort((a,b) => a.date.localeCompare(b.date));
+  const days = [...new Set(rows.map(k => k.date))];
+  return {
+    sum: days.map(d => ({zh: `${ymd(d)} 交際費用申請`, ja: `${ymd(d)} 交際費申請`})),
+    line: rows.map(k => ({place: k.place||'', amount: k.amount, zh: `${rate(k)}-${sl(k.date)} 飲食代(${+k.total||'?'}人)`, ja: `${rate(k)}－${sl(k.date)} 飲食代（${+k.total||'?'}名）`}))
+  };
+}
+function kosaiCard(){
+  const t = kosaiTexts(), cp = (lab, v) => `<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span class="mut" style="min-width:34px">${lab}</span><code style="flex:1;background:#f4f6f8;padding:6px 8px;border-radius:6px;font-size:14px">${esc(v)}</code><button class="btn" data-cp="${esc(v)}" style="min-height:36px;padding:4px 10px">複製</button></div>`;
+  return `<div class="card" style="border:2px solid #b5651d"><h3 style="margin:0 0 6px">🍽 交際費</h3>
+    <p class="mut" style="margin:0 0 8px">收據照常放在提交用 PDF 走 BPM。<b>交際費明細表不能放 BPM 附件</b>：另外印出（或掃描）給主管簽核，簽完 mail 給 Ruby 留存。</p>
+    <button class="btn w" id="mkkosai">產生交際費明細表 PDF（給主管簽核）</button>
+    <h4 style="margin:14px 0 4px">BPM「費用彙總說明」（不要寫對象姓名）</h4>${t.sum.map(x => cp('中', x.zh) + cp('日', x.ja)).join('')}
+    <h4 style="margin:14px 0 4px">BPM 發票明細「費用說明」</h4>${t.line.map(x => `<div class="mut" style="margin-top:6px">${esc(x.place)} ${x.amount ? yen(x.amount) : ''}</div>` + cp('中', x.zh) + cp('日', x.ja)).join('')}
+  </div>`;
+}
+// 交際費明細表 PDF（單獨一份）
+async function buildKosaiPdf(log, pick, T = TRIP){
+  log('交際費明細表轉 PDF…');
+  const r = await sheetPdf(T, 'kosai'), b64 = r.data;
+  let count = 1; try { await loadPdfLibs(); count = (await window.pdfjsLib.getDocument({data: b64ToBytes(b64)}).promise).numPages; } catch(e){}
+  const pdf = { output: () => 'data:application/pdf;base64,' + b64,
+    save: name => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b64ToBytes(b64)], {type:'application/pdf'})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.parentNode && a.parentNode.removeChild(a); }, 4000); } };
+  return { pdf, count };
+}
 function rOut(c){
   const bad = c.list.filter(x=>x[0]==='bad').length;
   $('#app').innerHTML = `${payInfo().html}${bad?`<div class="card" style="background:var(--warn2)"><b>還缺 ${bad} 項</b><div class="mut">可以先輸出，但提交前請到「檢查」補齊。</div></div>`:''}
-   <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費内訳書＋交際收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。產生前可以勾選要放哪些。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p class="mut" style="margin:8px 0 0">產生時下方會有進度條，可以切到別的頁面繼續用。</p></div>
+   <div class="card" style="border:2px solid var(--acc)"><h3 style="margin:0 0 6px">📄 提交用 PDF（上傳 BPM）</h3><p class="mut">明細表 → 104 出差單${TRIP.kind==='overseas'?' → 機票飯店需求單':''}${TRIP.hasKosai?' → 交際費收據':''} → 每筆費用的 Yahoo 路線＋收據。照片會自動裁掉背景、轉正、調成掃描效果。產生前可以勾選要放哪些。</p><button class="btn pri w" id="mkpdf">產生 PDF</button><p class="mut" style="margin:8px 0 0">產生時下方會有進度條，可以切到別的頁面繼續用。</p></div>
    ${TRIP.kind==='overseas'?`<div class="card" style="border:2px solid #e0a100"><h3 style="margin:0 0 6px">✈️ 出差補助申請 PDF</h3><p class="mut">自動挑出 104 出差單＋機票。產生前可以再勾選增減。</p><button class="btn w" id="mksub">產生補助申請 PDF</button></div><button class="btn pri w" id="mkboth" style="margin-bottom:12px">📄＋✈️ 兩份一起產生</button>`:''}
+   ${TRIP.hasKosai && (TRIP.kosai||[]).length ? kosaiCard() : ''}
    <div class="grid">${sheetCard('meisai', '📊 出張旅費明細表', 'exportMeisai')}${TRIP.hasKosai ? sheetCard('kosai', '🍽 交際費内訳書', 'exportKosai') : ''}</div>
    <input type="file" id="upsheet" class="hide" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
    <p id="exmsg" class="mut" style="padding:0 4px"></p>`;
@@ -1235,6 +1265,8 @@ function rOut(c){
   $('#mkpdf').onclick = () => pickSheet('submit', pick => runPdfJob('📄 提交用 PDF', '提出用', buildSubmitPdf, pick));
   if ($('#mkboth')) $('#mkboth').onclick = () => pickSheet('submit', p1 => setTimeout(() => pickSheet('subsidy', p2 => {
     runPdfJob('📄 提交用 PDF', '提出用', buildSubmitPdf, p1); runPdfJob('✈️ 出差補助申請 PDF', '出張補助申請', buildSubsidyPdf, p2); }), 350));
+  if ($('#mkkosai')) $('#mkkosai').onclick = () => runPdfJob('🍽 交際費明細表 PDF', '交際費明細表', buildKosaiPdf);
+  $$('[data-cp]').forEach(b => b.onclick = async () => { const t = b.dataset.cp; try { await navigator.clipboard.writeText(t); toast('已複製：' + t); } catch(e){ window.prompt('複製這段：', t); } });
   bindSheetCards();
   $$('[data-x]').forEach(b => b.onclick = async () => {
     b.disabled = true; $('#exmsg').textContent = '產生中…';
@@ -1368,7 +1400,7 @@ function pickSheet(mode, go){
   const groups = mode === 'subsidy'
     ? [['📝 出差單', f => dt(f) === 'trip_form'], ['✈️ 機票', f => dt(f) === 'flight_ticket'], ['📎 其他（要附再勾）', f => !['trip_form','flight_ticket'].includes(dt(f))]]
     : [['📝 出差單・申請書', f => FORM_TYPES.includes(dt(f))], ['🧾 收據', f => !FORM_TYPES.includes(dt(f)) && !['route_search','fx_table'].includes(dt(f))], ['🗺 路線・地圖', f => dt(f) === 'route_search'], ['💱 匯率表', f => dt(f) === 'fx_table']];
-  const extra = mode === 'subsidy' ? [] : [['meisai','📊 出張旅費明細表', true], ...(TRIP.hasKosai && (TRIP.kosai||[]).length ? [['kosai','🍽 交際費内訳書', true]] : [])];
+  const extra = mode === 'subsidy' ? [] : [['meisai','📊 出張旅費明細表', true]];   // 交際費明細表不能當 BPM 附件 → 另外輸出
   const row = (id, label, on, img) => `<label class="sw" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #eef0f3"><input type="checkbox" data-pk="${esc(id)}" ${on?'checked':''}>${img?`<img src="${esc(img)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px">`:''}<span style="flex:1;min-width:0">${esc(label)}</span></label>`;
   const sh = $('#sheet'); sh.dataset.free = '1';
   openSheet(`<h2>${mode === 'subsidy' ? '✈️ 出差補助申請 PDF' : '📄 提交用 PDF'}：要放哪些？</h2>
@@ -1440,7 +1472,7 @@ async function buildSubmitPdf(log, pick, T = TRIP){
   const canv = f => cache[f.fid] || (cache[f.fid] = load(f));
   // 先同時開跑：伺服器產生明細表／内訳書 PDF，和所有檔案的下載（4 條並行）
   const meisaiP = (!pick || pick.has('x:meisai')) ? sheetPdf(T, 'meisai') : null;
-  const kosaiP = (T.hasKosai && (T.kosai||[]).length && (!pick || pick.has('x:kosai'))) ? sheetPdf(T, 'kosai') : null;
+  const kosaiP = null;   // 交際費明細表不放進提交用 PDF（財務規定），另外用「交際費明細表 PDF」輸出
   if (meisaiP) meisaiP.catch(() => {}); if (kosaiP) kosaiP.catch(() => {});
   { const q = files.filter(f => !f.aiError || pick).slice(); let done = 0; const tot = q.length;
     const w = async () => { for (let f; (f = q.shift());) { try { await canv(f); } catch(e){ delete cache[f.fid]; } log(`處理檔案 ${++done}/${tot}…（處理過的會直接沿用）`); } };
