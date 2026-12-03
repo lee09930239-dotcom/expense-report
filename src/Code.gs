@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-12-03b';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-03c';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -764,12 +764,36 @@ function buildKosai_(id) {
     sh.getRange('A' + r + ':I' + r).setValues([[k.project || '', (k.date || '').replace(/-/g, '.'), k.place || '', k.guests || '',
       k.members || '', Number(k.total) || '', Number(k.amount) || 0, Number(k.hotel) || '', Number(k.transport) || '']]);
     sh.getRange('J' + r).setFormula('=SUM(G' + r + ':I' + r + ')');
-    sh.getRange('K' + r + ':M' + r).setValues([[k.reason || '', k.tnum || '', k.appNo || '']]);
+    sh.getRange('K' + r + ':M' + r).setValues([[zhJa_(k.reason || ''), k.tnum || '', k.appNo || '']]);
+    sh.getRange('K' + r).setWrap(true);
   });
   SpreadsheetApp.flush();
   return { file: copy, name: name };
 }
 
+// 使用說明：中文＋日文兩行（台灣本社和日本都看得懂）。翻譯結果記在快取，同一句不重翻
+function zhJa_(t) {
+  t = String(t || '').trim(); if (!t) return '';
+  const hasKana = /[぀-ヿ]/.test(t), hasZh = /[們這個與為對說後時還們費]/.test(t);
+  if (t.indexOf('\n') >= 0 && hasKana) return t;                      // 已經是兩行中日文
+  const ck = 'zhja_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, t, Utilities.Charset.UTF_8));
+  const cache = CacheService.getScriptCache(), hit = cache.get(ck); if (hit) return hit;
+  try {
+    const prompt = '下面是公司交際費的「使用說明」。請翻成兩種語言，只回傳 JSON {"zh":"繁體中文","ja":"日本語（ビジネス文書、簡潔に）"}。人名、公司名照原文。\n\n' + t;
+    const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } };
+    for (const key of geminiKeys_()) {
+      const model = cache.get('gemini_model') || GEMINI_MODEL;
+      const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
+        { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+      if (res.getResponseCode() !== 200) continue;
+      countUse_();
+      const j = JSON.parse(JSON.parse(res.getContentText()).candidates[0].content.parts[0].text);
+      const out = [j.zh || (hasKana ? '' : t), j.ja || ''].filter(Boolean).join('\n');
+      if (out) { cache.put(ck, out, 21600); return out; }
+    }
+  } catch (e) {}
+  return t;   // 翻不出來就照原文
+}
 function exportXlsx_(sheetFile, name) {
   const url = 'https://docs.google.com/spreadsheets/d/' + sheetFile.getId() + '/export?format=xlsx';
   const blob = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob().setName(name + '.xlsx');
