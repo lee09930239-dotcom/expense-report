@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-12-03d';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-03e';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -395,7 +395,7 @@ ${allSub}
 - Agoda/Trip.com 等海外訂房網的日本住宿 → 海外予約サイト(インボイス非対応)；國外飯店 → 海外ホテル；直接向日本飯店或樂天・Jalan 等國內網站訂、收據有 T 番号 → 国内予約サイト。
 - 日本住宿收據：amount 填含宿泊税・入湯税的總額，宿泊税／入湯税另外列在 local_taxes（App 會拆成「宿泊税」細目的另一筆）。
 - 國際線機票 → 飛行機(国際便)。國外當地交通用 (海外) 細目。
-- 在台灣（國外）的交通、消費都沒有日本消費稅：計程車・Uber → タクシー(海外)、國際線機票 → 飛行機(国際便)、餐飲交際 → 交際費(無税額)、其他 → その他(無税額)。
+- 在台灣（國外）的交通、消費都沒有日本消費稅：計程車 → タクシー(海外)（Uber 例外：照上面 Uber 規則）、國際線機票 → 飛行機(国際便)、餐飲交際 → 交際費(無税額)、其他 → その他(無税額)。
 - みずほ銀行「FOREIGN EXCHANGE QUOTATIONS／公示仲値」等匯率表 → doc_type=fx_table、category=その他、amount=null，fx_rates 填表上各幣別的 TTM（含「参考相場」的 TWD 等），date 填表上的日期。
 - 104 系統出差申請單 → doc_type=trip_form；BPM 海外機票飯店需求單 → hotel_flight_request。
 - Uber 叫車（國內外都一樣）→ category=交通費、subcategory 依搭乘日：2026/09 以前 タクシー(インボイス非対応2026/09以前)、2026/10 以後 タクシー(インボイス非対応2026/10後)，vendor 填 Uber，distance_km 填收據上的公里數。
