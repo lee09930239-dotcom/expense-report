@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03g';
+const APP_VER = '2026-12-03h';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1179,17 +1179,19 @@ function pdfJobBar(){
   let el = document.getElementById('pdfjob');
   if (!el) { el = document.createElement('div'); el.id = 'pdfjob'; el.className = 'pdfjobs'; document.body.appendChild(el); }
   el.innerHTML = PDFJOBS.map(j => `<div class="pdfjob ${j.state}"><div style="flex:1;min-width:0">${j.state==='run'?'<span class="spin"></span> ':''}<b>${esc(j.label)}</b><div class="mut" style="word-break:break-all">${esc(j.msg)}</div>
-    ${j.state==='ok'?`<div class="row" style="margin-top:6px">${j.url?`<a class="btn" href="${esc(j.url)}" target="_blank" style="min-height:36px;padding:4px 10px">開啟 Drive 檔</a>`:`<button class="btn" data-pjre="${j.id}" style="min-height:36px;padding:4px 10px">重存到 Drive</button>`}<button class="btn" data-pjdl="${j.id}" style="min-height:36px;padding:4px 10px">再下載一次</button></div>`:''}</div>
+    ${j.state==='ok'?`<div class="row" style="margin-top:6px">${j.url?`<a class="btn" href="${esc(j.url)}" target="_blank" style="min-height:36px;padding:4px 10px">開啟 Drive 檔</a>`:`<button class="btn" data-pjre="${j.id}" style="min-height:36px;padding:4px 10px">重存到 Drive</button>`}<button class="btn" data-pjdl="${j.id}" style="min-height:36px;padding:4px 10px">再下載一次</button></div>`:''}
+    ${j.state==='err'&&j.build?`<div class="row" style="margin-top:6px"><button class="btn" data-pjrt="${j.id}" style="min-height:36px;padding:4px 10px">🔄 再試一次</button></div>`:''}</div>
     ${j.state==='run'?'':`<button class="btn" data-pjx="${j.id}" style="min-height:36px;padding:4px 10px;flex:0 0 auto">✕</button>`}</div>`).join('');
   el.querySelectorAll('[data-pjx]').forEach(x => x.onclick = () => { PDFJOBS = PDFJOBS.filter(j => j.id !== +x.dataset.pjx); pdfJobBar(); });
   el.querySelectorAll('[data-pjdl]').forEach(d => d.onclick = () => { const j = PDFJOBS.find(j => j.id === +d.dataset.pjdl); if (j) j.pdf.save(j.name); });
+  el.querySelectorAll('[data-pjrt]').forEach(d => d.onclick = () => { const j = PDFJOBS.find(j => j.id === +d.dataset.pjrt); if (j) runPdfJob(j.label, j.suffix, j.build, j.pick); });
   el.querySelectorAll('[data-pjre]').forEach(d => d.onclick = () => { const j = PDFJOBS.find(j => j.id === +d.dataset.pjre); if (!j) return; j.state = 'run';
     savePdfDrive(j, t => { j.msg = t; pdfJobBar(); }); pdfJobBar(); });
 }
 async function runPdfJob(label, suffix, build, pick){
   if (PDFJOBS.some(j => j.label === label && j.state === 'run')) return toast(`${label} 還在產生中`, 3000);
   PDFJOBS = PDFJOBS.filter(j => j.label !== label);
-  const T = TRIP, j = {id: Date.now() + Math.random(), label, msg:'準備中…', state:'run'}; j.id = Math.floor(j.id); PDFJOBS.push(j); pdfJobBar();
+  const T = TRIP, j = {id: Date.now() + Math.random(), label, msg:'準備中…', state:'run', suffix, build, pick}; j.id = Math.floor(j.id); PDFJOBS.push(j); pdfJobBar();
   const log = t => { if (j.state === 'run') { j.msg = t; pdfJobBar(); } };
   try {
     if (TRIP === T) await saveNow().catch(()=>{});
@@ -1198,7 +1200,7 @@ async function runPdfJob(label, suffix, build, pick){
     pdf.save(name);   // 先下載到裝置（Drive 存檔就算失敗，檔案也已經拿到）
     Object.assign(j, {name, pdf, count, T});
     await savePdfDrive(j, log);
-  } catch(e){ Object.assign(j, {state:'err', msg:`失敗（在「${j.msg}」這一步）：` + errText(e) + (/unknown action/.test(e.message) ? '（伺服器還是舊版，等 5 分鐘）' : '')}); pdfJobBar(); }
+  } catch(e){ Object.assign(j, {state:'err', msg:`失敗（在「${j.msg}」這一步）：` + errText(e).replace('（點這張卡重試）','') + (/unknown action/.test(e.message) ? '（伺服器還是舊版，等 5 分鐘）' : '')}); pdfJobBar(); }
 }
 // 分段上傳到 Drive（每段約 3MB），失敗不影響已下載的檔案，可以再按重存
 async function savePdfDrive(j, log){

@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-12-03e';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-03f';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -25,6 +25,8 @@ const SUBCATS = {
   '日当':   ['日当'],
   'その他': ['その他(10%)','その他(インボイス非対応2026/09以前)','その他(インボイス非対応2026/10後)','その他(無税額)']
 };
+
+const SUBCATS_TPL_ = [].concat.apply([], Object.keys(SUBCATS).map(k => SUBCATS[k])).filter(x => x !== '交際費(無税額)');   // 範本 Sheet3 有的細目
 
 /* ---------- 入口 ---------- */
 function doGet() {
@@ -704,6 +706,8 @@ function buildMeisai_(id) {
     const r = MEISAI_FIRST_ROW + i;
     sh.getRange('B' + r).setValue(i + 1);
     sh.getRange('C' + r).setValue(it.category);
+    // 範本的下拉選單沒有的細目（例如 交際費(無税額)）→ 拿掉這格的資料驗證再寫，稅率查不到＝0%
+    if (SUBCATS_TPL_.indexOf(it.subcategory) < 0) sh.getRange('D' + r).clearDataValidations();
     sh.getRange('D' + r).setValue(it.subcategory);
     if (it.date) sh.getRange('F' + r).setValue(toDate_(it.date)).setNumberFormat('m/d');
     if (it.dateEnd || it.date) sh.getRange('G' + r).setValue(toDate_(it.dateEnd || it.date)).setNumberFormat('m/d');
