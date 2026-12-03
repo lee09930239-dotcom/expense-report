@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03d';
+const APP_VER = '2026-12-03e';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1232,8 +1232,8 @@ function kosaiTexts(){
   const rows = (TRIP.kosai||[]).filter(k => k.date).slice().sort((a,b) => a.date.localeCompare(b.date));
   const days = [...new Set(rows.map(k => k.date))];
   return {
-    sum: days.map(d => ({zh: `${ymd(d)} 交際費用申請`, ja: `${ymd(d)} 交際費申請`})),
-    line: rows.map(k => ({place: k.place||'', amount: k.amount, zh: `${rate(k)}-${sl(k.date)} 飲食代(${+k.total||'?'}人)`, ja: `${rate(k)}－${sl(k.date)} 飲食代（${+k.total||'?'}名）`}))
+    sum: days.map(d => ({both: `${ymd(d)} 交際費用申請／交際費申請`})),
+    line: rows.map(k => ({place: k.place||'', amount: k.amount, both: `${rate(k)}-${sl(k.date)} 飲食代(${+k.total||'?'}人／${+k.total||'?'}名)`}))
   };
 }
 function kosaiCard(){
@@ -1241,8 +1241,8 @@ function kosaiCard(){
   return `<div class="card" style="border:2px solid #b5651d"><h3 style="margin:0 0 6px">🍽 交際費</h3>
     <p class="mut" style="margin:0 0 8px">收據照常放在提交用 PDF 走 BPM。<b>交際費明細表不能放 BPM 附件</b>：另外印出（或掃描）給主管簽核，簽完 mail 給 Ruby 留存。</p>
     <button class="btn w" id="mkkosai">產生交際費明細表 PDF（給主管簽核）</button>
-    <h4 style="margin:14px 0 4px">BPM「費用彙總說明」（不要寫對象姓名）</h4>${t.sum.map(x => cp('中', x.zh) + cp('日', x.ja)).join('')}
-    <h4 style="margin:14px 0 4px">BPM 發票明細「費用說明」</h4>${t.line.map(x => `<div class="mut" style="margin-top:6px">${esc(x.place)} ${x.amount ? yen(x.amount) : ''}</div>` + cp('中', x.zh) + cp('日', x.ja)).join('')}
+    <h4 style="margin:14px 0 4px">BPM「費用彙總說明」（不要寫對象姓名）</h4>${t.sum.map(x => cp('中日', x.both)).join('')}
+    <h4 style="margin:14px 0 4px">BPM 發票明細「費用說明」</h4>${t.line.map(x => `<div class="mut" style="margin-top:6px">${esc(x.place)} ${x.amount ? yen(x.amount) : ''}</div>` + cp('中日', x.both)).join('')}
   </div>`;
 }
 // 交際費明細表 PDF（單獨一份）
