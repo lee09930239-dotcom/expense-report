@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03i';
+const APP_VER = '2026-12-03j';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -822,7 +822,7 @@ function nearYen(x, y){ const a = jpy(x), b = jpy(y); return a > 0 && b > 0 && M
 function isDup(x, y){
   const taxiXY = /タクシー|taxi|計程車/i.test((x.subcategory||'') + (x.desc||'') + (y.subcategory||'') + (y.desc||''));
   if (!taxiXY && dupKey(x) !== dupKey(y) && nearYen(x, y)) {
-    if (isHotel(x) && isHotel(y) && overlap(x, y)) return true;
+    if (isHotel(x) && isHotel(y) && overlap(x, y) && (x.date === y.date || (x.currency||'JPY') !== (y.currency||'JPY'))) return true;
     if (x.date === y.date && nameNear(x.vendor || x.desc, y.vendor || y.desc)) return true;
   }
   // 同一天同一家店：一張外幣收據＋一張日圓刷卡單（刷卡匯率和牌告不同，金額可能差 5% 以上）
@@ -1014,8 +1014,25 @@ function fillKm(){
   TRIP.items.forEach(it => { if (it.km) return; const f = (it.fids||[]).map(fid => TRIP.files.find(y => y.fid === fid)).find(f => f && f.ai && f.ai.doc_type === 'route_search' && f.ai.distance_km); if (f) { it.km = f.ai.distance_km; n++; } });
   return n;
 }
+// 之前被誤合併的住宿（同幣別、不同入住日、金額各自等於這筆）→ 拆回各一筆
+function splitHotels(){
+  let n = 0; const add = [];
+  TRIP.items.forEach(it => { if (!isHotel(it)) return;
+    const hs = (it.fids||[]).map(fid => TRIP.files.find(f => f.fid === fid)).filter(f => f && f.ai && f.ai.doc_type === 'hotel' && f.ai.date && +f.ai.amount);
+    const cur = it.currency || 'JPY'; if (hs.length < 2 || hs.some(f => (f.ai.currency||'JPY') !== cur)) return;
+    const dates = [...new Set(hs.map(f => f.ai.date))]; if (dates.length < 2) return;
+    const main = hs.find(f => f.ai.date === it.date) || hs[0];
+    let k = 0;
+    hs.filter(f => f !== main && f.ai.date !== main.ai.date).forEach(f => { const a = f.ai; k++;
+      it.fids = it.fids.filter(x => x !== f.fid);
+      add.push({ category:'宿泊費', subcategory:a.subcategory||it.subcategory, date:a.date, dateEnd:a.date_end||a.date, from:'', to:'', desc:a.description||a.vendor||'', amount:a.amount, currency:a.currency||'JPY', rate:'', tnum:a.t_number||'', time:'', vendor:a.vendor||'', fids:[f.fid], _fromAI:true, invDate:a.issue_date||'' }); n++; });
+    if (k) { it.date = main.ai.date; it.dateEnd = main.ai.date_end || main.ai.date; it.amount = main.ai.amount; }
+  });
+  TRIP.items.push(...add); return n;
+}
 async function tidyTrip(){
   if (LOCKED()) return;   // 已提交／結案：不再自動整理
+  { const h = splitHotels(); if (h) { await saveNow().catch(()=>{}); render(); toast(`已把 ${h} 筆被合併的住宿拆回來`, 3500); } }
   if (fillKm()) { await saveNow().catch(()=>{}); render(); }
   if (dropRouteOnly()) { await saveNow().catch(()=>{}); render(); }
   { const o = adoptOrphans(); if (o) { await saveNow().catch(()=>{}); render(); toast(`已把 ${o} 張沒對應的收據／地圖配進明細`, 3500); } }
