@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03a';
+const APP_VER = '2026-12-03b';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -346,8 +346,7 @@ function checks(){
       if (RAIL.includes(it.subcategory) && !it.km && !proofs.includes('route_search')) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
       if (/飛行機/.test(it.subcategory||'') && !proofs.includes('route_search')) out.push(['warn', n, '缺 ICAO 燃油計算 → 點這裡，按「🛫 開 ICAO 計算」，截圖後按「上傳 ICAO 計算截圖」']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
-    if (it.currency && it.currency!=='JPY' && !it.jpyFixed && !it.rate) out.push(['warn', n, 'みずほ匯率抓取中…（抓不到請到明細按「查參考匯率」或手動填）']);
-    else if (it.currency && it.currency!=='JPY' && !it.jpyFixed && it.rate && !/みずほ|收據|手動|匯率表/.test(it.rateSrc||'')) out.push(['warn', n, `匯率不是みずほ（${it.rateSrc||'來源不明'}）→ 到收據頁「💱 匯率表」上傳 ${rateDate(it)||''} 的みずほ匯率表`]);
+
     });
   if (t.kind==='overseas') {
     if (!t.items.some(it => it.subcategory==='飛行機(国際便)')) out.push(['bad','國際線機票','明細裡還沒有 飛行機(国際便)']);
@@ -359,6 +358,11 @@ function checks(){
     t.kosai.forEach((k,i) => { if (!k.guests || !k.reason) out.push(['bad', `交際 ${i+1}`, '交際相手、使用說明要填完整']); });
   }
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
+  // 外幣匯率統一用上傳的みずほ匯率表（收據上有印的、手動填的除外）：列出還缺哪幾天的表
+  { const need = {}; t.items.forEach((it, i) => { if (!it.currency || it.currency === 'JPY' || it.jpyFixed || /收據|手動|匯率表/.test(it.rateSrc||'')) return;
+      const d = it.invDate || it.date || '?'; (need[d] ||= []).push(`#${i+1} ${it.currency}`); });
+    const ds = Object.keys(need).sort();
+    if (ds.length) out.push(['bad', `缺みずほ匯率表 ${ds.length} 天`, ds.map(d => `${md(d)||d}（${need[d].join('、')}）`).join('／') + ' → 到收據頁「💱 匯率表」上傳這幾天的公示仲値表 PDF（目前的數字是暫定）']); }
   files.forEach(f => { const d = ['route_search','fx_table'].includes((f.ai||{}).doc_type) ? null : (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
   files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !+f.ai.amount && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：點那筆明細，在「🗺 選一張地圖配到這筆」選它']); });
   for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
