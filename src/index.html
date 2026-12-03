@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03c';
+const APP_VER = '2026-12-03d';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -430,11 +430,18 @@ function rFiles(){
    <div class="thumbs" id="pend" style="margin-bottom:10px">${JOBS.map(pendCard).join('')}</div>
    ${(() => { const dt = x => (x.ai||{}).doc_type || x.hint, isR = x => dt(x) === 'route_search', isF = x => FORM_TYPES.includes(dt(x)), isX = x => dt(x) === 'fx_table';
      const fm = f.filter(isF).sort(fileOrder), rec = f.filter(x => !isR(x) && !isF(x) && !isX(x)).sort(fileOrder), rt = f.filter(isR).sort(fileOrder), fx = f.filter(isX).sort(fileOrder);
+     const acts = x => (LOCKED() || (SEL && SEL.kind==='files')) ? '' : `<div class="row" style="margin-top:6px"><button class="btn" data-rr="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">🔄 重讀</button><button class="btn danger" data-dl="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">🗑 刪除</button></div>`;
+     const stat = x => AIQ_NOW === x.fid ? `<span class="pill">⏳ AI 讀取中…</span>` : AIQ.includes(x.fid) ? `<span class="pill">🕒 排隊等 AI 讀取（前面還有 ${AIQ.indexOf(x.fid)} 張）</span>` : '';
+     const fxInfo = x => { const a = x.ai||{}; if (a.doc_type !== 'fx_table' || AIQ_NOW === x.fid || AIQ.includes(x.fid)) return '';
+       const r = a.fx_rates && Object.keys(a.fx_rates).length ? a.fx_rates : null, need = [...new Set(TRIP.items.filter(it => it.currency && it.currency !== 'JPY').map(it => it.currency))];
+       if (!r) return `<div style="color:var(--bad);font-size:13px">⚠️ 沒讀到匯率數字 → 按「🔄 重讀」</div>`;
+       const show = (need.length ? need : Object.keys(r).slice(0, 3)).map(c => `${c} ${r[c] != null ? rate2(r[c]) : '（表上沒有）'}`).join('・');
+       return `<div style="font-size:13px">✓ 讀到：${esc(show)}</div>`; };
      const card = x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      const pk = SEL && SEL.kind==='files';
-     if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
+     if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${stat(x) || (x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:'')}${acts(x)}</div>`;
      return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}" ${x.aiError && x.aiError!=='待讀取'?'style="outline:3px solid var(--bad)"':''}>${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${d[1]}</div><div>${a.amount?esc(a.currency&&a.currency!=='JPY'?a.currency+' ':'')+(a.currency&&a.currency!=='JPY'?esc(a.amount):yen(a.amount)):''}</div>
-       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${x.aiError==='待讀取'?`<span class="pill">${AIQ_NOW===x.fid?'⏳ AI 讀取中':'☁️ 已上傳，等 AI 讀取'}</span>`:x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).replace('（點這張卡重試）','').slice(0,100))}</div><div class="row" style="margin-top:6px"><button class="btn" data-rr="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">🔄 重讀</button><button class="btn danger" data-dl="${esc(x.fid)}" style="min-height:36px;padding:4px 8px">刪除</button></div>`:''}</div>`; };
+       <div class="mut">${esc(md(a.date||'')||'--/--')} <b style="color:var(--ink)">${esc(a.time||'--:--')}</b>${a.distance_km?'・'+esc(a.distance_km)+' km':''} ${esc(a.vendor||(a.from&&a.to?a.from+'→'+a.to:''))}</div>${stat(x) || (x.aiError==='待讀取'?`<span class="pill">☁️ 已上傳，等 AI 讀取</span>`:x.aiError?`<span class="pill bad">AI 讀取失敗</span><div style="color:var(--bad);font-size:12px;word-break:break-all">${esc(errText(x.aiError).replace('（點這張卡重試）','').slice(0,100))}</div>`:fxInfo(x))}${acts(x)}</div>`; };
      const head = (t, sub, hint, lbl) => `<div style="display:flex;align-items:center;gap:8px;margin:18px 4px 4px"><h3 style="margin:0;flex:1">${t}</h3>${LOCKED()?'':`<button class="btn" data-uph="${hint}" style="min-height:36px;padding:4px 10px">＋ ${lbl}</button>`}</div>${sub?`<p class="mut" style="margin:0 4px 10px">${sub}</p>`:''}`;
      const empty = t => `<div class="card empty" style="padding:14px">${t}</div>`;
      return `${head('📝 出差單・申請書', `104 出差單${TRIP.kind==='overseas'?'、BPM 海外機票飯店需求單':''}`, 'trip_form', '上傳出差單')}${fm.length?`<div class="thumbs">${fm.map(card).join('')}</div>`:empty('還沒有出差單')}
@@ -457,7 +464,7 @@ function rFiles(){
     await delFilesNow([...SEL.ids]);
   }, '個檔案');
   if ($('#rrall')) $('#rrall').onclick = () => f.filter(x=>x.aiError && x.aiError!=='待讀取').forEach(x => { x.aiError = '待讀取'; aiEnqueue(x.fid); });
-  $$('[data-rr]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const x = f.find(y => y.fid === b.dataset.rr); if (x) { x.aiError = '待讀取'; aiEnqueue(x.fid); render(); } });
+  $$('[data-rr]').forEach(b => b.onclick = ev => { ev.stopPropagation(); rereadFiles([b.dataset.rr]); });
   $$('[data-dl]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); if (!window.confirm('刪除這張？（移到 Google Drive 垃圾桶）')) return; await delFilesNow([b.dataset.dl]); });
 }
 // 先從畫面拿掉（馬上看到效果），再到伺服器刪；失敗就放回去
@@ -478,14 +485,9 @@ async function delFilesNow(fids){
 }
 async function rereadFiles(fids){
   if (LOCKED()) return lockMsg();
-  TAB='files'; render();
-  for (let i=0; i<fids.length; i++){
-    $('#upst').classList.remove('hide'); $('#upmsg').innerHTML = `<span class="spin"></span> AI 重新讀取 ${i+1}/${fids.length}（每個約 5～20 秒）`; $('#upbar').style.width = (i/fids.length*100)+'%';
-    try { await saveNow(); const r = await call('reread', {id:TRIP.id, fid:fids[i], kind:TRIP.kind}); TRIP.files = mergeFiles(r.trip.files); if (r.file && r.file.ai) applyAI(r.file); }
-    catch(e){ toast(e.message, 4000); }
-  }
-  await saveNow().catch(e => toast(e.message)); render();
-  const bad = TRIP.files.filter(x=>x.aiError).length; toast(bad ? `還有 ${bad} 個失敗` : '全部讀取完成');
+  fids.forEach(fid => { const x = TRIP.files.find(y => y.fid === fid); if (x) { x.aiError = '待讀取'; aiEnqueue(fid); } });
+  TAB = 'files'; render(); aiStatus();
+  toast(fids.length > 1 ? `已排入重新讀取 ${fids.length} 張，卡片上會顯示進度` : '已開始重新讀取，卡片上會顯示「⏳ AI 讀取中…」', 3500);
 }
 function fileSheet(fid){
   const f = TRIP.files.find(x=>x.fid===fid), a = f.ai||{};
@@ -592,7 +594,7 @@ function errText(e){
 async function callRetry(action, payload, tries = 3){
   for (let i = 1; ; i++) {
     try { return await call(action, payload); }
-    catch(e){ const m = String(e && e.message || e); if (i >= tries || !/Load failed|Failed to fetch|NetworkError|network|did not match|Unexpected token|^$/i.test(m)) throw e;
+    catch(e){ const m = String(e && e.message || e); if (i >= tries || !/Load failed|Failed to fetch|NetworkError|network|did not match|Unexpected token|鎖定逾時|Lock timeout|lock|^$/i.test(m)) throw e;
       await new Promise(r => setTimeout(r, 2000 * i)); }
   }
 }
@@ -614,7 +616,7 @@ async function aiRun(){
   AIQ_RUN = false; AIQ_NOW = null; aiStatus();
   if (TRIP && TRIP.id === tid) { mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); }
 }
-function aiStatus(){ const n = AIQ.length + (AIQ_NOW ? 1 : 0); const el = document.getElementById('aist'); if (el) { el.classList.toggle('hide', !n); el.innerHTML = `<span class="spin"></span> 已上傳，AI 在背景讀取 ${n} 張（可以繼續操作或離開）`; } }
+function aiStatus(){ const n = AIQ.length + (AIQ_NOW ? 1 : 0); const el = document.getElementById('aist'); if (el) { el.classList.toggle('hide', !n); el.innerHTML = `<span class="spin"></span> AI 讀取中：${esc(((TRIP && TRIP.files.find(y => y.fid === AIQ_NOW))||{}).name||'')}　剩 ${n} 張（可以繼續操作或離開）`; } }
 async function uploadFiles(list, target, hint){
   if (!list.length) return;
   if (LOCKED()) { $('#up').value = ''; return lockMsg(); }
@@ -633,7 +635,7 @@ async function uploadFiles(list, target, hint){
         const {data, mime} = await toB64(j.file);
         j.state = 'up'; jobsRefresh();
         // 第 1 段：先把檔案存進 Drive（存好就不會不見）
-        const r = await callRetry('upload', {id:tripId, name:j.name, mime, data, thumb:j.thumb, kind:TRIP.kind, noAI:true, hint:j.hint});
+        const r = await callRetry('upload', {id:tripId, name:j.name, mime, data, thumb:j.thumb, kind:TRIP.kind, noAI:true, hint:j.hint}, 5);
         if (TRIP && TRIP.id === tripId && !TRIP.files.some(f => f.fid===r.file.fid)) TRIP.files.push(r.file);
         // 第 2 段：AI 讀取（失敗也沒關係，檔案已經在，之後會自動再讀）
         const file = r.file;

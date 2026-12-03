@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-12-03a';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-03b';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -181,7 +181,7 @@ function useRoute_(p) {
   copy.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   const rec = { fid: copy.getId(), name: r.name, mime: r.mime, url: copy.getUrl(), at: new Date().toISOString(), thumb: r.thumb || '', fromLibrary: r.key,
     ai: { doc_type: 'route_search', from: r.from, to: r.to, distance_km: r.km, amount: r.amount, subcategory: r.subcategory, date: null, time: null, jpyRead: 2, is_photo: false }, aiError: null };
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try { const trip = loadTrip_(p.id); trip.files = trip.files || []; trip.files.push(rec); writeTrip_(trip); return { ok: true, file: rec, trip: trip }; }
   finally { lock.releaseLock(); }
 }
@@ -237,7 +237,7 @@ function listTrips_() {
   return out.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
 }
 function saveTrip_(trip) {
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     if (!trip.id) {
       trip.id = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd-HHmmss');
@@ -268,7 +268,7 @@ function upload_(p) {
   let md5 = ''; try { md5 = Drive.Files.get(file.getId(), { fields: 'md5Checksum' }).md5Checksum || ''; } catch (e) {}   // 同一個檔案傳兩次 → 指紋一樣
   const thumb = (p.thumb && p.thumb.length < 60000) ? p.thumb : '';   // 小縮圖（約 10KB）給畫面顯示
   const rec = { fid: file.getId(), name: p.name, mime: p.mime, url: file.getUrl(), at: new Date().toISOString(), md5: md5, thumb: thumb, ai: ai, aiError: aiError, hint: p.hint || '' };
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     const trip = loadTrip_(p.id);
     trip.files = trip.files || []; trip.files.push(rec);
@@ -281,7 +281,7 @@ function reread_(p) {
   const blob = DriveApp.getFileById(p.fid).getBlob();
   let ai = null, aiError = null;
   try { ai = readDoc_(Utilities.base64Encode(blob.getBytes()), blob.getContentType(), p.kind); } catch (err) { aiError = String(err.message || err); }
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     const trip = loadTrip_(p.id);
     const f = (trip.files || []).find(x => x.fid === p.fid);
@@ -306,7 +306,7 @@ function testGemini() {
 // 刪除檔案（可多個）：移到 Drive 垃圾桶，30 天內可從垃圾桶救回
 function deleteFile_(p) {
   const del = p.fids || [];
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     const trip = loadTrip_(p.id);
     trip.files = (trip.files || []).filter(f => del.indexOf(f.fid) < 0);
@@ -578,7 +578,7 @@ function sheetFor_(id, kind) {
   return SHEET_KIND[kind].build(id);
 }
 function setOverride_(id, kind, fid) {
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try { const t = loadTrip_(id); t.sheetOverride = t.sheetOverride || {}; if (fid) t.sheetOverride[kind] = fid; else delete t.sheetOverride[kind]; writeTrip_(t); return t; }
   finally { lock.releaseLock(); }
 }
@@ -646,7 +646,7 @@ function thumb_(p) {
   if (!t) return { ok: true, data: '' };
   const data = 'data:image/jpeg;base64,' + Utilities.base64Encode(t.getBytes());
   if (w <= 400 && !rec.thumb && data.length < 60000) {      // 小縮圖存起來，下次不用再抓
-    const lock = LockService.getScriptLock(); lock.waitLock(20000);
+    const lock = LockService.getScriptLock(); lock.waitLock(28000);
     try { const t2 = loadTrip_(p.id); const r2 = t2.files.find(f => f.fid === p.fid); if (r2) { r2.thumb = data; writeTrip_(t2); } } finally { lock.releaseLock(); }
   }
   return { ok: true, data: data };
