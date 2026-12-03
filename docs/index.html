@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-02a';
+const APP_VER = '2026-12-03a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -134,7 +134,7 @@ const CAT_IC = {'交通費':'🚄','宿泊費':'🏨','交際費':'🍽','日当
 const RAIL = ['新幹線','電車','地下鉄','路面電車','新幹線(海外)','電車(海外)'];
 const NO_RECEIPT_OK = ['地下鉄','路面電車','バス'];
 const PROOF_TYPES = ['receipt','flight_ticket','hotel','ic_record'];
-const DOC = {receipt:['🧾','領收書'],ic_record:['💳','IC卡紀錄'],route_search:['🗺','Yahoo路線'],trip_form:['📝','104出差單'],hotel_flight_request:['✈️','機票飯店需求單'],flight_ticket:['✈️','機票'],hotel:['🏨','住宿'],other:['📎','其他']};
+const DOC = {receipt:['🧾','領收書'],ic_record:['💳','IC卡紀錄'],route_search:['🗺','Yahoo路線'],trip_form:['📝','104出差單'],hotel_flight_request:['✈️','機票飯店需求單'],flight_ticket:['✈️','機票'],hotel:['🏨','住宿'],fx_table:['💱','匯率表'],other:['📎','其他']};
 
 /* ===== 狀態 ===== */
 const ls = { get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}} };
@@ -347,6 +347,7 @@ function checks(){
       if (/飛行機/.test(it.subcategory||'') && !proofs.includes('route_search')) out.push(['warn', n, '缺 ICAO 燃油計算 → 點這裡，按「🛫 開 ICAO 計算」，截圖後按「上傳 ICAO 計算截圖」']);
     } else if (it.category!=='日当' && !proofs.some(p => PROOF_TYPES.includes(p))) out.push(['bad', n, '需要領收書']);
     if (it.currency && it.currency!=='JPY' && !it.jpyFixed && !it.rate) out.push(['warn', n, 'みずほ匯率抓取中…（抓不到請到明細按「查參考匯率」或手動填）']);
+    else if (it.currency && it.currency!=='JPY' && !it.jpyFixed && it.rate && !/みずほ|收據|手動|匯率表/.test(it.rateSrc||'')) out.push(['warn', n, `匯率不是みずほ（${it.rateSrc||'來源不明'}）→ 到收據頁「💱 匯率表」上傳 ${rateDate(it)||''} 的みずほ匯率表`]);
     });
   if (t.kind==='overseas') {
     if (!t.items.some(it => it.subcategory==='飛行機(国際便)')) out.push(['bad','國際線機票','明細裡還沒有 飛行機(国際便)']);
@@ -358,7 +359,7 @@ function checks(){
     t.kosai.forEach((k,i) => { if (!k.guests || !k.reason) out.push(['bad', `交際 ${i+1}`, '交際相手、使用說明要填完整']); });
   }
   if (t.items.length > 17) out.push(['bad', `明細 ${t.items.length} 列`, '範本只有 17 列']);
-  files.forEach(f => { const d = (f.ai||{}).doc_type === 'route_search' ? null : (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
+  files.forEach(f => { const d = ['route_search','fx_table'].includes((f.ai||{}).doc_type) ? null : (f.ai||{}).date; if (d && t.start && t.end && (d < t.start || d > t.end)) out.push(['warn', `${f.name} 日期 ${d}`, '不在出差期間，AI 可能讀錯日期，或是別趟的單據；到收據頁確認']); });
   files.forEach(f => { if (f.ai && f.ai.doc_type === 'route_search' && !+f.ai.amount && !t.items.some(it => (it.fids||[]).includes(f.fid))) out.push(['warn', `地圖／路線 ${f.name}`, '還沒配到明細：點那筆明細，在「🗺 選一張地圖配到這筆」選它']); });
   for (let i=0; i<t.items.length; i++) for (let j=i+1; j<t.items.length; j++) {
     const x = t.items[i], y = t.items[j];
@@ -423,8 +424,8 @@ function rFiles(){
    <div id="aist" class="card ${(AIQ.length||AIQ_NOW)?'':'hide'}" style="display:flex;gap:8px;align-items:center;font-size:14px"><span class="spin"></span> 已上傳，AI 在背景讀取 ${AIQ.length+(AIQ_NOW?1:0)} 張（可以繼續操作或離開）</div>
    <div id="upst" class="card jobbar ${JOBS.length?'':'hide'}"><div id="upmsg" style="font-size:14px">${jobsMsg()}</div><div class="prog"><i id="upbar" style="width:${jobsPct()}%"></i></div></div>
    <div class="thumbs" id="pend" style="margin-bottom:10px">${JOBS.map(pendCard).join('')}</div>
-   ${(() => { const dt = x => (x.ai||{}).doc_type || x.hint, isR = x => dt(x) === 'route_search', isF = x => FORM_TYPES.includes(dt(x));
-     const fm = f.filter(isF).sort(fileOrder), rec = f.filter(x => !isR(x) && !isF(x)).sort(fileOrder), rt = f.filter(isR).sort(fileOrder);
+   ${(() => { const dt = x => (x.ai||{}).doc_type || x.hint, isR = x => dt(x) === 'route_search', isF = x => FORM_TYPES.includes(dt(x)), isX = x => dt(x) === 'fx_table';
+     const fm = f.filter(isF).sort(fileOrder), rec = f.filter(x => !isR(x) && !isF(x) && !isX(x)).sort(fileOrder), rt = f.filter(isR).sort(fileOrder), fx = f.filter(isX).sort(fileOrder);
      const card = x => { const a = x.ai||{}, d = DOC[a.doc_type]||['❔','未分類'];
      const pk = SEL && SEL.kind==='files';
      if (isR(x)) return `<div class="thumb ${pk&&SEL.ids.has(x.fid)?'picked':''}" data-f="${esc(x.fid)}">${pvHtml(x)}<div class="ty" style="display:flex;gap:6px;align-items:center">${pk?`<span class="ck">${SEL.ids.has(x.fid)?'✓':''}</span>`:''}${d[0]} ${a.from&&a.to?esc(a.from+'→'+a.to):d[1]}</div><div class="mut">${a.distance_km?esc(a.distance_km)+' km':''}${x.fromLibrary?' ・常用路線':''}</div>${x.aiError?`<span class="pill bad">AI 讀取失敗</span>`:''}</div>`;
@@ -435,6 +436,7 @@ function rFiles(){
      return `${head('📝 出差單・申請書', `104 出差單${TRIP.kind==='overseas'?'、BPM 海外機票飯店需求單':''}`, 'trip_form', '上傳出差單')}${fm.length?`<div class="thumbs">${fm.map(card).join('')}</div>`:empty('還沒有出差單')}
      ${head('🧾 收據', '收據、IC 卡紀錄、機票、住宿', '', '上傳收據')}${rec.length?`<div class="thumbs">${rec.map(card).join('')}</div>`:empty('還沒有收據')}
      ${head('🗺 路線・地圖', '碳盤查用，不算金額（金額以 IC 卡紀錄／收據為準）' + (TRIP.kind==='overseas' ? '。機票的燃油／碳排：<a href="https://icec.icao.int/calculator" target="_blank">🛫 ICAO 計算</a>，截圖後上傳到這區' : ''), 'route_search', '上傳地圖')}${rt.length?`<div class="thumbs">${rt.map(card).join('')}</div>`:empty('還沒有地圖')}
+     ${TRIP.kind==='overseas' || fx.length ? `${head('💱 匯率表', 'みずほ銀行 公示仲値表（發票日當天）：<a href="https://www.mizuhobank.co.jp/market/historical/index.html" target="_blank">みずほ 匯率頁</a>，存成 PDF 後上傳。外幣明細會改用表上的匯率，提交 PDF 會放在明細表後面', 'fx_table', '上傳匯率表')}${fx.length?`<div class="thumbs">${fx.map(card).join('')}</div>`:empty('還沒有匯率表')}` : ''}
      <input type="file" id="upsec" class="hide" multiple accept="image/*,application/pdf">`; })()}`;
   const pk = SEL && SEL.kind==='files';
   { let h = ''; $$('[data-uph]').forEach(b => b.onclick = () => { h = b.dataset.uph; $('#upsec').click(); });
@@ -715,7 +717,7 @@ function applyAI(file){
   }
   if (['receipt','flight_ticket'].includes(a.doc_type)) {
     const hit = items.find(it => same(it) && !(it.fids||[]).some(x => ['receipt','flight_ticket'].includes(typeOf(x))) && (!it.date || !a.date || it.date === a.date || (it.fids||[]).every(x => typeOf(x) === 'route_search')));
-    if (hit) { Object.assign(hit, {amount:a.amount||hit.amount, category:a.category||hit.category, subcategory:a.subcategory||hit.subcategory, date:a.date||hit.date, dateEnd:a.date_end||a.date||hit.dateEnd, tnum:a.t_number||''}); hit.fids.push(file.fid); return; }
+    if (hit) { Object.assign(hit, {amount:a.amount||hit.amount, category:a.category||hit.category, subcategory:a.subcategory||hit.subcategory, date:a.date||hit.date, dateEnd:a.date_end||a.date||hit.dateEnd, tnum:a.t_number||'', invDate:a.issue_date||hit.invDate||''}); hit.fids.push(file.fid); return; }
   }
   if (['receipt','flight_ticket','hotel','ic_record'].includes(a.doc_type) && a.amount) {
     const me = {date:a.date||TRIP.start, currency:a.currency||'JPY', amount:a.amount, time:a.time||'', vendor:a.vendor||'', desc:a.description||''};
@@ -726,7 +728,7 @@ function applyAI(file){
   if (['receipt','flight_ticket','hotel','ic_record','route_search'].includes(a.doc_type) && a.amount) {
     items.push({ category:a.category||'交通費', subcategory:a.subcategory||'', date:a.date||TRIP.start, dateEnd:a.date_end||a.date,
       from:a.from||'', to:a.to||'', desc:a.description || (a.from&&a.to ? `${a.from}→${a.to}` : a.vendor||''),
-      amount:a.doc_type==='route_search'?'':a.amount, currency:a.currency||'JPY', rate:'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
+      amount:a.doc_type==='route_search'?'':a.amount, currency:a.currency||'JPY', rate:'', invDate:a.issue_date||'', km:a.distance_km||'', tnum:a.t_number||'', time:a.time||'', vendor:a.vendor||'', fids:[file.fid], _fromAI:true });
     setActualYen(items[items.length-1], a.amount_jpy);
     splitLodgingTax(items[items.length-1], a, file);
     { const ni = items[items.length-1], used = new Set(items.flatMap(it => it.fids||[]));
@@ -758,6 +760,15 @@ async function mizuhoRef(cur, date){
   if (!m) return null;
   return {rate: Math.round(+m[2] / (m[1] ? 100 : 1) * 10000) / 10000, date: r.date, source: 'みずほ銀行 公示仲値表（参考相場）'};
 }
+const rate2 = x => { x = +x; return !(x > 0) ? x : x >= 1 ? Math.round(x * 100) / 100 : Math.round(x * 10000) / 10000; };
+const rateDate = it => it.invDate || it.date;   // 照發票（收據）日的匯率
+// 上傳的匯率表（AI 讀出 fx_rates）：該日的，沒有就往前最近一天
+function tableRate(cur, date){
+  let best = null;
+  TRIP.files.forEach(f => { const a = f.ai||{}; if (a.doc_type !== 'fx_table' || !a.fx_rates || !a.date) return; const v = +a.fx_rates[cur];
+    if (v > 0 && (!date || a.date <= date) && (!best || a.date > best.date)) best = {rate: rate2(v), date: a.date}; });
+  return best;
+}
 async function getRate(cur, date){
   let why = '';
   if (MZ_REF.includes(cur)) { try { const r = await mizuhoRef(cur, date); if (r) return r; why = 'みずほ PDF 裡找不到 ' + cur + '／'; } catch(e){ why = 'みずほ：' + e.message + '／'; } }
@@ -775,14 +786,19 @@ async function autoRates(){
     const fx = (it.fids||[]).map(fid => (TRIP.files.find(f => f.fid === fid)||{}).ai).find(a => a && +a.fx_rate > 0);
     if (fx && (+it.rate !== +fx.fx_rate || it.rateSrc !== '收據')) { it.rate = +fx.fx_rate; it.rateSrc = '收據'; FXCH = true; } });
   // 舊的自動匯率（台銀等）→ 改用みずほ重抓；收據上的、手動填的不動
-  TRIP.items.forEach(it => { if (it.rate && it.rateSrc && !/みずほ|收據|手動/.test(it.rateSrc)) { it.rate = ''; it.rateSrc = ''; } });
+  // 有上傳匯率表 → 用表上發票日那天的（收據、手動的不動）
+  TRIP.items.forEach(it => { if (!it.currency || it.currency === 'JPY' || it.jpyFixed || /收據|手動/.test(it.rateSrc||'')) return;
+    const t = tableRate(it.currency, rateDate(it)); if (!t) return; const src = '匯率表 ' + t.date;
+    if (+it.rate !== t.rate || it.rateSrc !== src) { it.rate = t.rate; it.rateSrc = src; FXCH = true; } });
+  TRIP.items.forEach(it => { if (it.rate && it.rateSrc && !/みずほ|收據|手動|匯率表/.test(it.rateSrc)) { it.rate = ''; it.rateSrc = ''; } });
+  TRIP.items.forEach(it => { if (it.rate && /みずほ/.test(it.rateSrc||'') && rate2(it.rate) !== +it.rate) { it.rate = rate2(it.rate); FXCH = true; } });   // 小數 2 位
   const need = TRIP.items.filter(it => it.currency && it.currency !== 'JPY' && !it.rate && !it.jpyFixed);
-  if (!need.length) { if (FXCH) { await saveNow().catch(()=>{}); render(); } return; } RATE_BUSY = true; let n = 0, err = '';
+  if (!need.length) { if (FXCH) { syncKosai(); await saveNow().catch(()=>{}); render(); } return; } RATE_BUSY = true; let n = 0, err = '';
   const memo = {};
   for (const it of need) {
-    const k = it.currency + '|' + (it.date||'');
-    if (!memo[k]) memo[k] = await getRate(it.currency, it.date);
-    if (memo[k].rate) { it.rate = memo[k].rate; it.rateSrc = memo[k].source + ' ' + (memo[k].date||''); n++; } else err = memo[k].error;
+    const k = it.currency + '|' + (rateDate(it)||'');
+    if (!memo[k]) memo[k] = await getRate(it.currency, rateDate(it));
+    if (memo[k].rate) { it.rate = rate2(memo[k].rate); it.rateSrc = memo[k].source + ' ' + (memo[k].date||''); n++; } else err = memo[k].error;
   }
   RATE_BUSY = false;
   if (n) { syncKosai(); await saveNow().catch(()=>{}); render(); toast(`已自動填入 ${n} 筆匯率（${memo[Object.keys(memo)[0]].source}）`, 3500); }
@@ -1100,7 +1116,7 @@ function itemSheet(i, isNew){
       $('#upi').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; closeSheet(); uploadFiles(fs, x, hint); toast(hint ? '地圖上傳中，完成會直接掛到這筆' : '收據上傳中，完成會直接掛到這筆', 3000); }; }
     if (ov) $('#getrate').onclick = async () => {
       const cu = $('#cu').value.trim().toUpperCase(); if (!cu || cu==='JPY') return toast('先填幣別，例如 TWD、USD');
-      try { const r = await call('rate', {from:cu, date:$('#d1').value}); $('#rt').value = r.rate; toast(`參考匯率 ${r.rate}（${r.source} ${r.date}）`, 5000); } catch(e){ toast(e.message); }
+      try { const dd = x.invDate || $('#d1').value, t = tableRate(cu, dd), r = t ? Object.assign(t, {source:'匯率表'}) : await getRate(cu, dd); if (!r.rate) throw new Error(r.error || '抓不到'); $('#rt').value = rate2(r.rate); toast(`參考匯率 ${rate2(r.rate)}（${r.source} ${r.date}）`, 5000); } catch(e){ toast(e.message); }
     };
     $('#ok').onclick = () => {
       Object.assign(x, {time:$('#tm').value, category:$('#c').value, subcategory:$('#s').value, date:$('#d1').value, dateEnd:$('#d2').value, from:$('#fr').value.trim(), to:$('#to').value.trim(),
@@ -1347,7 +1363,7 @@ function pickSheet(mode, go){
                                  : (f => !f.aiError && dt(f) !== 'other');
   const groups = mode === 'subsidy'
     ? [['📝 出差單', f => dt(f) === 'trip_form'], ['✈️ 機票', f => dt(f) === 'flight_ticket'], ['📎 其他（要附再勾）', f => !['trip_form','flight_ticket'].includes(dt(f))]]
-    : [['📝 出差單・申請書', f => FORM_TYPES.includes(dt(f))], ['🧾 收據', f => !FORM_TYPES.includes(dt(f)) && dt(f) !== 'route_search'], ['🗺 路線・地圖', f => dt(f) === 'route_search']];
+    : [['📝 出差單・申請書', f => FORM_TYPES.includes(dt(f))], ['🧾 收據', f => !FORM_TYPES.includes(dt(f)) && !['route_search','fx_table'].includes(dt(f))], ['🗺 路線・地圖', f => dt(f) === 'route_search'], ['💱 匯率表', f => dt(f) === 'fx_table']];
   const extra = mode === 'subsidy' ? [] : [['meisai','📊 出張旅費明細表', true], ...(TRIP.hasKosai && (TRIP.kosai||[]).length ? [['kosai','🍽 交際費内訳書', true]] : [])];
   const row = (id, label, on, img) => `<label class="sw" style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #eef0f3"><input type="checkbox" data-pk="${esc(id)}" ${on?'checked':''}>${img?`<img src="${esc(img)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px">`:''}<span style="flex:1;min-width:0">${esc(label)}</span></label>`;
   const sh = $('#sheet'); sh.dataset.free = '1';
@@ -1435,6 +1451,7 @@ async function buildSubmitPdf(log, pick, T = TRIP){
     for (const f of list) { used.add(f.fid); log(`${title}：${f.name}`);
       for (const c of await canv(f)) { const pg = newPage(); header(pg, title, `${(f.ai||{}).date||''}`); fitDraw(pg, c, 60, 180, pg.c.width-120, pg.c.height-260); pages.push(pg); } }
   };
+  await docPages(byType('fx_table'), '為替レート表（みずほ銀行 公示仲値）');
   await docPages(byType('trip_form'), '出張申請書（104）');
   if (T.kind === 'overseas') { await docPages(byType('hotel_flight_request'), '海外航空券・ホテル手配申請書（BPM）'); }
   // 4. 交際費：先放内訳書，後面緊接交際費的收據；其他明細再往後
