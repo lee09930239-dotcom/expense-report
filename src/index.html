@@ -121,14 +121,14 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03e';
+const APP_VER = '2026-12-03f';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
 const SUBCATS = {
  '交通費':['新幹線','電車','地下鉄','路面電車','バス','タクシー','タクシー(インボイス非対応2026/09以前)','タクシー(インボイス非対応2026/10後)','飛行機(国内予約サイト)','飛行機(海外予約サイト(インボイス非対応2026/09以前)','飛行機(海外予約サイト(インボイス非対応2026/10後)','飛行機(国際便)','ガソリン代','駐車代','ETC','新幹線(海外)','タクシー(海外)','電車(海外)'],
  '宿泊費':['国内予約サイト','海外予約サイト(インボイス非対応)','宿泊税','海外ホテル'],
- '交際費':['交際費10%','交際費8%'],'日当':['日当'],
+ '交際費':['交際費10%','交際費8%','交際費(無税額)'],'日当':['日当'],
  'その他':['その他(10%)','その他(インボイス非対応2026/09以前)','その他(インボイス非対応2026/10後)','その他(無税額)']};
 const CAT_IC = {'交通費':'🚄','宿泊費':'🏨','交際費':'🍽','日当':'💴','その他':'🧾'};
 const RAIL = ['新幹線','電車','地下鉄','路面電車','新幹線(海外)','電車(海外)'];
@@ -895,13 +895,23 @@ function syncKosai(){
   return ch;
 }
 // Uber：インボイス非対応，國內外同樣算法；依搭乘日：2026/09 以前 7.84%、2026/10 以後 6.8%（Josh 11/30 決定）
-const uberSub = it => (it.date || '') >= '2026-10-01' ? 'タクシー(インボイス非対応2026/10後)' : 'タクシー(インボイス非対応2026/09以前)';
+const uberSub = it => (TRIP && TRIP.kind === 'overseas' && it.currency && it.currency !== 'JPY') ? 'タクシー(海外)' : (it.date || '') >= '2026-10-01' ? 'タクシー(インボイス非対応2026/10後)' : 'タクシー(インボイス非対応2026/09以前)';
 const UBER_OLD = ['タクシー(インボイス非対応2026/09以前)','タクシー(インボイス非対応2026/10後)'];
 const isUber = x => /uber/i.test([x.vendor, x.desc, ...(x.fids||[]).map(fid => { const f = TRIP.files.find(y => y.fid === fid); return f && f.ai ? (f.ai.vendor||'') + (f.ai.description||'') : ''; })].join(' '));
+// 台灣（國外）的消費沒有日本消費稅（財務 12/3）：計程車→タクシー(海外)、交際費→交際費(無税額)、其他→その他(無税額)。只自動改一次，之後手動改的不動
+function fixAbroad(){ let n = 0; if (TRIP.kind !== 'overseas') return 0;
+  TRIP.items.forEach(it => { if (it.abroadDone || !(it.currency && it.currency !== 'JPY')) return; const o = it.subcategory;
+    if (/タクシー/.test(o||'') && o !== 'タクシー(海外)') it.subcategory = 'タクシー(海外)';
+    else if (it.category === '交際費') it.subcategory = '交際費(無税額)';
+    else if (it.category === 'その他') it.subcategory = 'その他(無税額)';
+    else if (/^飛行機/.test(o||'') && o !== '飛行機(国際便)') it.subcategory = '飛行機(国際便)';
+    else if (['新幹線','電車','地下鉄','路面電車'].includes(o)) it.subcategory = /新幹線/.test(o) ? '新幹線(海外)' : '電車(海外)';
+    it.abroadDone = 1; if (it.subcategory !== o) n++; });
+  return n; }
 function fixUber(){ let n = 0; TRIP.items.forEach(it => {
   if (!it.uberDone && isUber(it)) { it.category = '交通費'; it.subcategory = uberSub(it); it.uber = true; it.uberDone = 2; n++; }
   else if (it.uber && it.uberDone !== 2 && UBER_OLD.includes(it.subcategory)) { const v = uberSub(it); if (v !== it.subcategory) { it.subcategory = v; n++; } it.uberDone = 2; }   // 舊版一律 09 以前 → 依日期改正一次
-}); return n; }
+}); return n + fixAbroad(); }
 // 完全重複的單據自動刪除：同一個檔案（指紋相同），或 AI 讀到的所有資訊都一樣（含時間或店名）
 // 一張單據的幾種「指紋」，任一個跟別張一樣就算同一張
 function dupFileKeys(f){
@@ -1053,7 +1063,7 @@ function rItems(c){
    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="mut">合計</div><div class="big">${yen(c.total)}</div></div><div class="mut" style="text-align:right">${it.length}/17 列<br>${c.km.toFixed(1)} km</div></div>
    <div class="grid">${it.map((x,i) => { const n = (x.fids||[]).length;
      return `<div class="card item ${sp&&SEL.ids.has(i)?'picked':''}" data-i="${i}">${sp?`<span class="ck">${SEL.ids.has(i)?'✓':''}</span>`:''}<div class="ic">${CAT_IC[x.category]||'🧾'}</div>
-      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date)||'--/--')} <b style="color:var(--ink)">${esc(itemTime(x)||'--:--')}</b>${x.uber?` <span class="pill" style="background:#111;color:#fff">Uber ${/10後/.test(x.subcategory||'')?'6.8%':'7.84%'}</span>`:''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
+      <div class="m"><b>${esc(x.desc||x.subcategory)}</b><span class="mut">${esc(md(x.date)||'--/--')} <b style="color:var(--ink)">${esc(itemTime(x)||'--:--')}</b>${x.uber?` <span class="pill" style="background:#111;color:#fff">Uber ${/海外/.test(x.subcategory||'')?'0%':/10後/.test(x.subcategory||'')?'6.8%':'7.84%'}</span>`:''}${x.dateEnd&&x.dateEnd!==x.date?'～'+esc(md(x.dateEnd)):''}・${esc(x.subcategory)}${x.vendor&&!(x.desc||'').includes(x.vendor)?'・'+esc(x.vendor):''}</span>
       <div style="margin-top:4px">${n?`<span class="pill ok">📎 ${n}</span>`:'<span class="pill bad">無佐證</span>'}${x.km?`<span class="pill">${esc(x.km)} km</span>`:(x.category==='交通費'?'<span class="pill" style="opacity:.6">-- km</span>':'')}${x.currency&&x.currency!=='JPY'?`<span class="pill">${esc(x.currency)} ${esc(x.amount)}</span>`:''}</div></div>
       <div class="a">${x.currency&&x.currency!=='JPY'&&!x.rate?'<span class="mut" style="font-size:13px">匯率抓取中</span>':yen(jpy(x))}</div></div>`; }).join('')}</div>
    ${it.length?'':'<div class="card empty">還沒有明細<br>上傳收據會自動產生，也可以手動新增</div>'}
@@ -1228,7 +1238,7 @@ function bindSheetCards(){
 // 交際費：BPM 要填的說明文字（財務規定：彙總說明＝交際日＋交際費用申請，不寫對象姓名；發票明細＝稅率-日期-飲食代(X人)）
 function kosaiTexts(){
   const ymd = d => (d||'').replace(/-/g, ''), sl = d => (d||'').replace(/-/g, '/');
-  const rate = k => { const it = TRIP.items.find(x => x.category === '交際費' && x.date === k.date && nameNear(x.vendor||x.desc, k.place)); return /8/.test((it||{}).subcategory||'') ? '8%' : '10%'; };
+  const rate = k => { const it = TRIP.items.find(x => x.category === '交際費' && x.date === k.date && nameNear(x.vendor||x.desc, k.place)); const sc = (it||{}).subcategory||''; return /無税/.test(sc) ? '0%' : /8/.test(sc) ? '8%' : '10%'; };
   const rows = (TRIP.kosai||[]).filter(k => k.date).slice().sort((a,b) => a.date.localeCompare(b.date));
   const days = [...new Set(rows.map(k => k.date))];
   return {
