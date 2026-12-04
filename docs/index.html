@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-03j';
+const APP_VER = '2026-12-04a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -341,7 +341,7 @@ function checks(){
       const attached = (it.fids||[]).filter(fid => files.some(f => f.fid === fid)).length;   // AI 讀失敗的檔案也算有附
       const rc = taxi ? (attached > proofs.filter(p => p === 'route_search').length) : proofs.some(p => ['receipt','flight_ticket'].includes(p)), ic = proofs.includes('ic_record');
       if (NO_RECEIPT_OK.includes(it.subcategory)) { if (!rc && !ic) out.push(['warn', n, proofs.includes('route_search') ? '已有路線，等 IC 卡紀錄／收據上傳後會自動合併進來' : '建議附 IC 卡扣款紀錄']); }
-      else if (!rc) out.push(['bad', n, '需要領收書（發票）']);
+      else if (!rc && !ic) out.push(['bad', n, '需要領收書（發票）']);   // IC 卡扣款紀錄本身就是憑證
       if (taxi && !it.uber && !proofs.includes('route_search')) out.push(['warn', n, '缺地圖 → 點這裡，按「📎 上傳這筆的地圖」']);
       if (RAIL.includes(it.subcategory) && !it.km && !proofs.includes('route_search')) out.push(['bad', n, '缺 Yahoo 路線（公里數，碳盤查用）']);
       if (/飛行機/.test(it.subcategory||'') && !proofs.includes('route_search')) out.push(['warn', n, '缺 ICAO 燃油計算 → 點這裡，按「🛫 開 ICAO 計算」，截圖後按「上傳 ICAO 計算截圖」']);
@@ -614,7 +614,7 @@ async function aiRun(){
     AIQ_NOW = null; render();
   }
   AIQ_RUN = false; AIQ_NOW = null; aiStatus();
-  if (TRIP && TRIP.id === tid) { mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); }
+  if (TRIP && TRIP.id === tid) { const dd = await dropDupFiles(); fixIc(); mergeDupItems(); syncKosai(); await saveNow().catch(()=>{}); render(); if (dd) toast(`已自動刪除 ${dd} 張重複上傳的單據`, 4000); }
 }
 function aiStatus(){ const n = AIQ.length + (AIQ_NOW ? 1 : 0); const el = document.getElementById('aist'); if (el) { el.classList.toggle('hide', !n); el.innerHTML = `<span class="spin"></span> AI 讀取中：${esc(((TRIP && TRIP.files.find(y => y.fid === AIQ_NOW))||{}).name||'')}　剩 ${n} 張（可以繼續操作或離開）`; } }
 async function uploadFiles(list, target, hint){
@@ -910,7 +910,11 @@ function fixAbroad(){ let n = 0; if (TRIP.kind !== 'overseas') return 0;
     else if (['新幹線','電車','地下鉄','路面電車'].includes(o)) it.subcategory = /新幹線/.test(o) ? '新幹線(海外)' : '電車(海外)';
     it.abroadDone = 1; if (it.subcategory !== o) n++; });
   return n; }
-function fixUber(){ let n = 0; TRIP.items.forEach(it => {
+function fixIc(){ let n = 0; const tf = fid => ((TRIP.files.find(f => f.fid === fid)||{}).ai||{}).doc_type;
+  TRIP.items.forEach(it => { if (!(it.fids||[]).some(fid => tf(fid) === 'ic_record')) return;
+    if (it.category !== '交通費' || !SUBCATS['交通費'].includes(it.subcategory)) { it.category = '交通費'; it.subcategory = /バス/.test((it.subcategory||'') + (it.desc||'')) ? 'バス' : /地下鉄|メトロ|市営/.test((it.subcategory||'') + (it.desc||'')) ? '地下鉄' : '電車'; n++; } });
+  return n; }
+function fixUber(){ let n = fixIc(); TRIP.items.forEach(it => {
   if (!it.uberDone && isUber(it)) { it.category = '交通費'; it.subcategory = uberSub(it); it.uber = true; it.uberDone = 2; n++; }
   else if (it.uber && it.uberDone !== 2 && UBER_OLD.includes(it.subcategory)) { const v = uberSub(it); if (v !== it.subcategory) { it.subcategory = v; n++; } it.uberDone = 2; }   // 舊版一律 09 以前 → 依日期改正一次
 }); return n + fixAbroad(); }
@@ -1105,7 +1109,7 @@ function itemSheet(i, isNew){
     <div class="row"><div>${field('類別', sel('c', Object.keys(SUBCATS), x.category))}</div><div>${field('細目（決定稅率）', sel('s', SUBCATS[x.category]||[], x.subcategory))}</div></div>
     <div class="row"><div>${field('日付(起)', inp('d1', x.date, 'date'))}</div><div>${field('日付(迄)', inp('d2', x.dateEnd||x.date, 'date'))}</div></div>
     <div id="tr" class="${x.category==='交通費'?'':'hide'}"><div class="row"><div>${field('起點', inp('fr', x.from))}</div><div>${field('終點', inp('to', x.to))}</div></div>
-      <p id="yh" style="margin:8px 0 0"></p></div>
+      ${isNew ? '' : `<p id="mapst" class="mut" style="margin:6px 0 0"></p>`}<p id="yh" style="margin:8px 0 0"></p></div>
     ${field('内訳（場所）', inp('ds', x.desc))}
     ${field('時間（乘車／開票）', inp('tm', itemTime(x), 'time'))}
     <div class="mut" style="margin-top:8px">附檔（點開看原檔）</div>${evidenceHtml(x)}
@@ -1121,6 +1125,28 @@ function itemSheet(i, isNew){
       else $('#yh').innerHTML = ''; };
     $('#c').onchange = () => { $('#s').innerHTML = SUBCATS[$('#c').value].map(o=>`<option>${esc(o)}</option>`).join(''); $('#tr').classList.toggle('hide', $('#c').value!=='交通費'); yh(); };
     ['#fr','#to','#d1','#s'].forEach(s => $(s).addEventListener('change', yh)); yh();
+    const autoMap = async () => {
+      const fr = $('#fr').value.trim(), to = $('#to').value.trim(), st = $('#mapst'); if (!st) return;
+      const has = (x.fids||[]).some(fid => ((TRIP.files.find(f => f.fid === fid)||{}).ai||{}).doc_type === 'route_search');
+      if (has) { st.innerHTML = `✓ 已有地圖${x.km ? '・' + esc(x.km) + ' km' : ''}`; return; }
+      if (!fr || !to) { st.innerHTML = '填起點、終點後會自動找對應的地圖和公里數'; return; }
+      if (LOCKED()) { st.innerHTML = '案件已提交／結案，不能改'; return; }
+      const used = new Set(TRIP.items.flatMap(it => it.fids||[])), me = {from:fr, to};
+      const f = TRIP.files.find(f => (f.ai||{}).doc_type === 'route_search' && !used.has(f.fid) && sameRoute(me, f.ai));
+      try {
+        if (f) { (x.fids ||= []).push(f.fid); if (f.ai.distance_km) { x.km = f.ai.distance_km; $('#km').value = x.km; } }
+        else {
+          st.innerHTML = '<span class="spin"></span> 找常用路線…';
+          if (!ROUTES) ROUTES = (await call('routes')).routes || [];
+          const r = ROUTES.find(r => normSt(r.from) === normSt(fr) && normSt(r.to) === normSt(to));
+          if (!r) { st.innerHTML = '沒有找到這段的地圖 → 按「🗺 開 Yahoo 路線」存成 PDF 後按「🗺 上傳地圖／路線」，或在下面選一張'; return; }
+          const res = await call('useRoute', {id:TRIP.id, key:r.key}); TRIP.files = res.trip.files; (x.fids ||= []).push(res.file.fid); if (r.km) { x.km = r.km; $('#km').value = r.km; }
+        }
+        x.from = fr; x.to = to; await saveNow().catch(()=>{});
+        st.innerHTML = `✓ 已自動配到地圖${x.km ? '・' + esc(x.km) + ' km' : ''}`;
+      } catch(e){ st.innerHTML = '找地圖失敗：' + esc(e.message); }
+    };
+    if ($('#mapst')) { ['#fr','#to'].forEach(s => $(s).addEventListener('change', autoMap)); autoMap(); }
     $$('[data-rmf]').forEach(b => b.onclick = async ev => { ev.stopPropagation();
       if (!window.confirm('刪除這張附檔？（移到 Google Drive 垃圾桶）')) return;
       const fid = b.dataset.rmf; x.fids = (x.fids||[]).filter(y => y !== fid); b.closest('.thumb').style.display = 'none';
