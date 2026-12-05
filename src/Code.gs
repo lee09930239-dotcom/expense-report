@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-12-01a';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-04a';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -21,10 +21,12 @@ const SUBCATS = {
             '飛行機(国内予約サイト)','飛行機(海外予約サイト(インボイス非対応2026/09以前)','飛行機(海外予約サイト(インボイス非対応2026/10後)',
             '飛行機(国際便)','ガソリン代','駐車代','ETC','新幹線(海外)','タクシー(海外)','電車(海外)'],
   '宿泊費': ['国内予約サイト','海外予約サイト(インボイス非対応)','宿泊税','海外ホテル'],
-  '交際費': ['交際費10%','交際費8%'],
+  '交際費': ['交際費10%','交際費8%','交際費(無税額)'],
   '日当':   ['日当'],
   'その他': ['その他(10%)','その他(インボイス非対応2026/09以前)','その他(インボイス非対応2026/10後)','その他(無税額)']
 };
+
+const SUBCATS_TPL_ = [].concat.apply([], Object.keys(SUBCATS).map(k => SUBCATS[k])).filter(x => x !== '交際費(無税額)');   // 範本 Sheet3 有的細目
 
 /* ---------- 入口 ---------- */
 function doGet() {
@@ -181,7 +183,7 @@ function useRoute_(p) {
   copy.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   const rec = { fid: copy.getId(), name: r.name, mime: r.mime, url: copy.getUrl(), at: new Date().toISOString(), thumb: r.thumb || '', fromLibrary: r.key,
     ai: { doc_type: 'route_search', from: r.from, to: r.to, distance_km: r.km, amount: r.amount, subcategory: r.subcategory, date: null, time: null, jpyRead: 2, is_photo: false }, aiError: null };
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try { const trip = loadTrip_(p.id); trip.files = trip.files || []; trip.files.push(rec); writeTrip_(trip); return { ok: true, file: rec, trip: trip }; }
   finally { lock.releaseLock(); }
 }
@@ -237,7 +239,7 @@ function listTrips_() {
   return out.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
 }
 function saveTrip_(trip) {
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     if (!trip.id) {
       trip.id = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd-HHmmss');
@@ -268,7 +270,7 @@ function upload_(p) {
   let md5 = ''; try { md5 = Drive.Files.get(file.getId(), { fields: 'md5Checksum' }).md5Checksum || ''; } catch (e) {}   // 同一個檔案傳兩次 → 指紋一樣
   const thumb = (p.thumb && p.thumb.length < 60000) ? p.thumb : '';   // 小縮圖（約 10KB）給畫面顯示
   const rec = { fid: file.getId(), name: p.name, mime: p.mime, url: file.getUrl(), at: new Date().toISOString(), md5: md5, thumb: thumb, ai: ai, aiError: aiError, hint: p.hint || '' };
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     const trip = loadTrip_(p.id);
     trip.files = trip.files || []; trip.files.push(rec);
@@ -281,7 +283,7 @@ function reread_(p) {
   const blob = DriveApp.getFileById(p.fid).getBlob();
   let ai = null, aiError = null;
   try { ai = readDoc_(Utilities.base64Encode(blob.getBytes()), blob.getContentType(), p.kind); } catch (err) { aiError = String(err.message || err); }
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     const trip = loadTrip_(p.id);
     const f = (trip.files || []).find(x => x.fid === p.fid);
@@ -306,7 +308,7 @@ function testGemini() {
 // 刪除檔案（可多個）：移到 Drive 垃圾桶，30 天內可從垃圾桶救回
 function deleteFile_(p) {
   const del = p.fids || [];
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try {
     const trip = loadTrip_(p.id);
     trip.files = (trip.files || []).filter(f => del.indexOf(f.fid) < 0);
@@ -362,7 +364,8 @@ function readDoc_(b64, mime, kind) {
   const prompt =
 `你是日本公司的經費報銷助手。讀取這份文件（${kind === 'overseas' ? '國外' : '國內'}出差），只回傳 JSON：
 {
- "doc_type": "receipt|ic_record|route_search|trip_form|hotel_flight_request|flight_ticket|hotel|other",
+ "doc_type": "receipt|ic_record|route_search|trip_form|hotel_flight_request|flight_ticket|hotel|fx_table|other",
+ "issue_date": "YYYY-MM-DD 收據／發票的開立日（領収日、發票日期、Invoice Date）；沒印就 null",
  "date": "YYYY-MM-DD 使用日/乘車日/入住日",
  "date_end": "YYYY-MM-DD 退房日等，沒有就同 date",
  "time": "HH:MM 收據／刷卡單上的時間（24 小時制）；計程車乘車證明有上車(Start)／下車(End) 時，填上車時間；沒有填 null",
@@ -381,6 +384,8 @@ function readDoc_(b64, mime, kind) {
  "subcategory": "必須從下列清單擇一",
  "description": "内訳，日文，例：博多駅→広島駅",
  "people": 數字或 null（餐飲人數）,
+ "fx_rates": {"TWD": 4.84, "USD": 155.12} 或 null（只有匯率表才填：みずほ銀行 公示仲値表 等，各幣別 TTM「1 單位外幣＝幾日圓」，標 (100) 的幣別要除以 100；date 填匯率表的日期）,
+ "local_taxes": [{"name": "宿泊税 或 入湯税", "amount": 數字}]（日本住宿收據上另外列出的宿泊税・入湯税，金額已含在 amount 裡；沒有就 []）,
  "box": [ymin, xmin, ymax, xmax]（0～1000，文件／收據本體在圖片中的範圍；去掉桌面、手指、手機狀態列等多餘部分；PDF 檔填 null）,
  "rotate": 0 | 90 | 180 | 270（圖片要順時針轉幾度文字才會正）,
  "is_photo": true/false（用相機拍的紙本＝true；螢幕截圖或 PDF＝false）
@@ -389,11 +394,14 @@ function readDoc_(b64, mime, kind) {
 ${allSub}
 規則：
 - 收據上沒有 T 登録番号的日本國內計程車/其他 → 依日期選「インボイス非対応2026/09以前」或「2026/10後」。
-- Agoda/Trip.com 等海外訂房網的日本住宿 → 海外予約サイト(インボイス非対応)；國外飯店 → 海外ホテル。
+- Agoda/Trip.com 等海外訂房網的日本住宿 → 海外予約サイト(インボイス非対応)；國外飯店 → 海外ホテル；直接向日本飯店或樂天・Jalan 等國內網站訂、收據有 T 番号 → 国内予約サイト。
+- 日本住宿收據：amount 填含宿泊税・入湯税的總額，宿泊税／入湯税另外列在 local_taxes（App 會拆成「宿泊税」細目的另一筆）。
 - 國際線機票 → 飛行機(国際便)。國外當地交通用 (海外) 細目。
+- 在台灣（國外）的交通、消費都沒有日本消費稅：計程車・Uber（看消費地點，在台灣叫的 Uber 也一樣）→ タクシー(海外)、國際線機票 → 飛行機(国際便)、餐飲交際 → 交際費(無税額)、其他 → その他(無税額)。
+- みずほ銀行「FOREIGN EXCHANGE QUOTATIONS／公示仲値」等匯率表 → doc_type=fx_table、category=その他、amount=null，fx_rates 填表上各幣別的 TTM（含「参考相場」的 TWD 等），date 填表上的日期。
 - 104 系統出差申請單 → doc_type=trip_form；BPM 海外機票飯店需求單 → hotel_flight_request。
-- Uber 叫車（國內外都一樣）→ category=交通費、subcategory 依搭乘日：2026/09 以前 タクシー(インボイス非対応2026/09以前)、2026/10 以後 タクシー(インボイス非対応2026/10後)，vendor 填 Uber，distance_km 填收據上的公里數。
-- PASMO/Suica 等 IC 卡扣款畫面 → ic_record；Yahoo!路線情報、Google 地圖等路線／地圖截圖 → route_search（填 from/to/distance_km/amount）。
+- 在日本叫的 Uber → category=交通費、subcategory 依搭乘日：2026/09 以前 タクシー(インボイス非対応2026/09以前)、2026/10 以後 タクシー(インボイス非対応2026/10後)，vendor 填 Uber，distance_km 填收據上的公里數。
+- PASMO/Suica 等 IC 卡扣款畫面 → ic_record、category=交通費、subcategory 從清單選（電車／地下鉄／バス，不要自己造詞），from/to 填畫面上的乘車站、下車站；Yahoo!路線情報、Google 地圖等路線／地圖截圖 → route_search（填 from/to/distance_km/amount）。
 - route_search 的 subcategory：Yahoo!路線（電車・地下鐵・新幹線，有運賃）填對應的鐵道細目（地下鉄／電車／新幹線…）；Google 地圖開車路線（沒有運賃）填 タクシー 系列。
 - ICAO Carbon Emissions Calculator（icec.icao.int）的計算結果截圖 → doc_type=route_search、category=交通費、subcategory=飛行機(国際便)，from/to 填 Summary 最上面的出發／到達機場（例：FUK、TPE），distance_km 填整趟距離（Round Trip＝各段 Distance 加總，例如 1,300 KM×2＝2600），co2_kg 填 Summary 的「Total passengers’ CO₂/journey」（整趟，不是每段 per leg），description 寫「ICAO 燃油計算 FUK⇄TPE 來回」之類，amount=null。截圖或列印成 PDF 都一樣。
 - route_search 的 date：填頁面上的「出發日／乘車日」。頁首或頁尾的列印日期、網址列時間不是乘車日；看不出乘車日就填 null。
@@ -573,7 +581,7 @@ function sheetFor_(id, kind) {
   return SHEET_KIND[kind].build(id);
 }
 function setOverride_(id, kind, fid) {
-  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  const lock = LockService.getScriptLock(); lock.waitLock(28000);
   try { const t = loadTrip_(id); t.sheetOverride = t.sheetOverride || {}; if (fid) t.sheetOverride[kind] = fid; else delete t.sheetOverride[kind]; writeTrip_(t); return t; }
   finally { lock.releaseLock(); }
 }
@@ -641,7 +649,7 @@ function thumb_(p) {
   if (!t) return { ok: true, data: '' };
   const data = 'data:image/jpeg;base64,' + Utilities.base64Encode(t.getBytes());
   if (w <= 400 && !rec.thumb && data.length < 60000) {      // 小縮圖存起來，下次不用再抓
-    const lock = LockService.getScriptLock(); lock.waitLock(20000);
+    const lock = LockService.getScriptLock(); lock.waitLock(28000);
     try { const t2 = loadTrip_(p.id); const r2 = t2.files.find(f => f.fid === p.fid); if (r2) { r2.thumb = data; writeTrip_(t2); } } finally { lock.releaseLock(); }
   }
   return { ok: true, data: data };
@@ -698,6 +706,8 @@ function buildMeisai_(id) {
     const r = MEISAI_FIRST_ROW + i;
     sh.getRange('B' + r).setValue(i + 1);
     sh.getRange('C' + r).setValue(it.category);
+    // 範本的下拉選單沒有的細目（例如 交際費(無税額)）→ 拿掉這格的資料驗證再寫，稅率查不到＝0%
+    if (SUBCATS_TPL_.indexOf(it.subcategory) < 0) sh.getRange('D' + r).clearDataValidations();
     sh.getRange('D' + r).setValue(it.subcategory);
     if (it.date) sh.getRange('F' + r).setValue(toDate_(it.date)).setNumberFormat('m/d');
     if (it.dateEnd || it.date) sh.getRange('G' + r).setValue(toDate_(it.dateEnd || it.date)).setNumberFormat('m/d');
@@ -759,12 +769,36 @@ function buildKosai_(id) {
     sh.getRange('A' + r + ':I' + r).setValues([[k.project || '', (k.date || '').replace(/-/g, '.'), k.place || '', k.guests || '',
       k.members || '', Number(k.total) || '', Number(k.amount) || 0, Number(k.hotel) || '', Number(k.transport) || '']]);
     sh.getRange('J' + r).setFormula('=SUM(G' + r + ':I' + r + ')');
-    sh.getRange('K' + r + ':M' + r).setValues([[k.reason || '', k.tnum || '', k.appNo || '']]);
+    sh.getRange('K' + r + ':M' + r).setValues([[zhJa_(k.reason || ''), k.tnum || '', k.appNo || '']]);
+    sh.getRange('K' + r).setWrap(true);
   });
   SpreadsheetApp.flush();
   return { file: copy, name: name };
 }
 
+// 使用說明：中文＋日文兩行（台灣本社和日本都看得懂）。翻譯結果記在快取，同一句不重翻
+function zhJa_(t) {
+  t = String(t || '').trim(); if (!t) return '';
+  const hasKana = /[぀-ヿ]/.test(t), hasZh = /[們這個與為對說後時還們費]/.test(t);
+  if (t.indexOf('\n') >= 0 && hasKana) return t;                      // 已經是兩行中日文
+  const ck = 'zhja_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, t, Utilities.Charset.UTF_8));
+  const cache = CacheService.getScriptCache(), hit = cache.get(ck); if (hit) return hit;
+  try {
+    const prompt = '下面是公司交際費的「使用說明」。請翻成兩種語言，只回傳 JSON {"zh":"繁體中文","ja":"日本語（ビジネス文書、簡潔に）"}。人名、公司名照原文。\n\n' + t;
+    const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } };
+    for (const key of geminiKeys_()) {
+      const model = cache.get('gemini_model') || GEMINI_MODEL;
+      const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
+        { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+      if (res.getResponseCode() !== 200) continue;
+      countUse_();
+      const j = JSON.parse(JSON.parse(res.getContentText()).candidates[0].content.parts[0].text);
+      const out = [j.zh || (hasKana ? '' : t), j.ja || ''].filter(Boolean).join('\n');
+      if (out) { cache.put(ck, out, 21600); return out; }
+    }
+  } catch (e) {}
+  return t;   // 翻不出來就照原文
+}
 function exportXlsx_(sheetFile, name) {
   const url = 'https://docs.google.com/spreadsheets/d/' + sheetFile.getId() + '/export?format=xlsx';
   const blob = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } }).getBlob().setName(name + '.xlsx');
