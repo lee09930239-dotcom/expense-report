@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-13a';
+const APP_VER = '2026-12-13b';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -770,7 +770,7 @@ let RATE_BUSY = false;
 const MZ_REF = ['TWD','IDR','MYR','XPF','BRL','VND','EGP','RUB'];
 async function mizuhoRef(cur, date){
   const r = await callRetry('mizuhoPdf', {date}, 2); await loadPdfLibs();
-  const doc = await window.pdfjsLib.getDocument({data: b64ToBytes(r.data)}).promise; let t = '';
+  const doc = await window.pdfjsLib.getDocument({data: b64ToBytes(r.data), cMapUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked:true, standardFontDataUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'}).promise; let t = '';
   for (let i = 1; i <= doc.numPages; i++) { const pg = await doc.getPage(i); t += (await pg.getTextContent()).items.map(x => x.str).join(' ') + ' '; }
   const m = t.replace(/\s+/g, ' ').match(new RegExp(cur + '\\s*(\\(\\s*100\\s*\\))?[^0-9]{0,30}?(\\d+(?:\\.\\d+)?)\\s*円'));
   if (!m) return null;
@@ -1316,7 +1316,7 @@ function kosaiCard(){
 async function buildKosaiPdf(log, pick, T = TRIP){
   log('交際費明細表轉 PDF…');
   const r = await sheetPdf(T, 'kosai'), b64 = r.data;
-  let count = 1; try { await loadPdfLibs(); count = (await window.pdfjsLib.getDocument({data: b64ToBytes(b64)}).promise).numPages; } catch(e){}
+  let count = 1; try { await loadPdfLibs(); count = (await window.pdfjsLib.getDocument({data: b64ToBytes(b64), cMapUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked:true, standardFontDataUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'}).promise).numPages; } catch(e){}
   const pdf = { output: () => 'data:application/pdf;base64,' + b64,
     save: name => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([b64ToBytes(b64)], {type:'application/pdf'})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.parentNode && a.parentNode.removeChild(a); }, 4000); } };
   return { pdf, count };
@@ -1363,7 +1363,7 @@ const bytesToB64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let 
 
 // PDF → 每頁一張 canvas
 async function pdfToCanvases(bytes, scale=2){
-  const doc = await pdfjsLib.getDocument({data: bytes}).promise, out = [];
+  const doc = await pdfjsLib.getDocument({data: bytes, cMapUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked:true, standardFontDataUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/'}).promise, out = [];
   for (let i=1; i<=doc.numPages; i++){
     const pg = await doc.getPage(i), vp = pg.getViewport({scale});
     const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
@@ -1495,7 +1495,7 @@ const strHash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h 
 const urlToCanvas = u => new Promise((res, rej) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); res(c); }; im.onerror = rej; im.src = u; });
 // 一個檔案 → 處理好的頁面（裁切、轉正、掃描效果）；同一張、裁切設定沒變就用上次的
 async function fileCanvases(T, f){
-  const a = f.ai || {}, k = 'f|' + f.fid + '|' + strHash(JSON.stringify([a.box, a.rotate, a.is_photo, f.mime]));
+  const a = f.ai || {}, k = 'f2|' + f.fid + '|' + strHash(JSON.stringify([a.box, a.rotate, a.is_photo, f.mime]));
   const hit = await PCACHE.get(k);
   if (hit && hit.length) { try { return await Promise.all(hit.map(urlToCanvas)); } catch(e){} }
   const r = await callRetry('getFile', {id:T.id, fid:f.fid, small:true});
