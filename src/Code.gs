@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-12-04a';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-13a';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -248,10 +248,15 @@ function saveTrip_(trip) {
       trip.files = []; trip.items = trip.items || [];
     } else {
       const cur = loadTrip_(trip.id);
+      // 另一台裝置（手機／電腦）開著舊畫面又存檔 → 不蓋掉新的（例如剛刪掉的收據被舊畫面寫回來）
+      if ((+trip.rev || 0) < (+cur.rev || 0) && trip.dev !== cur.dev) { cur.stale = true; return cur; }
       trip.files = cur.files;            // 檔案清單以伺服器為準
+      const have = {}; (cur.files || []).forEach(f => have[f.fid] = 1);   // 已刪掉的檔案不留在明細上
+      (trip.items || []).forEach(it => { it.fids = (it.fids || []).filter(x => have[x]); });
+      trip.items = (trip.items || []).filter(it => it.fids.length || !it._fromAI);
       trip.sheetOverride = cur.sheetOverride || {};   // 手動修改的明細表／内訳書（只由 editSheet/uploadSheet/resetSheet 改）
     }
-    trip.updated = new Date().toISOString();
+    trip.updated = new Date().toISOString(); trip.rev = (+trip.rev || 0) + 1; delete trip.stale;
     writeTrip_(trip);
     return trip;
   } finally { lock.releaseLock(); }
@@ -314,6 +319,8 @@ function deleteFile_(p) {
     trip.files = (trip.files || []).filter(f => del.indexOf(f.fid) < 0);
     (trip.items || []).forEach(it => { it.fids = (it.fids || []).filter(x => del.indexOf(x) < 0); });
     del.forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} });
+    trip.items = (trip.items || []).filter(it => (it.fids || []).length || !it._fromAI);
+    trip.rev = (+trip.rev || 0) + 1; trip.updated = new Date().toISOString();
     writeTrip_(trip);
     return { ok: true, trip: lite_(trip) };
   } finally { lock.releaseLock(); }

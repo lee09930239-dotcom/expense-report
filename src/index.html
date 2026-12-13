@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-04a';
+const APP_VER = '2026-12-13a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -316,11 +316,21 @@ function editTripSheet(){
   });
 }
 // 存檔只送明細等資料：檔案清單（含縮圖）以伺服器為準，不用每次整包上傳
-const tripBody = () => Object.assign({}, TRIP, {files: undefined});
+const DEV = Math.random().toString(36).slice(2, 10);   // 這個畫面的代號：同一台自己連續存檔不算「舊畫面」
+const tripBody = () => Object.assign({}, TRIP, {files: undefined, dev: DEV});
 // 伺服器回來的檔案清單不含縮圖 → 保留手機上已經有的縮圖
 function mergeFiles(nf){ const old = new Map((TRIP && TRIP.files || []).map(f => [f.fid, f])); return (nf || []).map(f => { const o = old.get(f.fid); return (!f.thumb && o && o.thumb) ? Object.assign(f, {thumb:o.thumb}) : f; }); }
-function save(){ if (LOCKED()) return; clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { await call('saveTrip', {trip:tripBody()}); } catch(e){ toast('儲存失敗：'+e.message); } }, 500); }
-async function saveNow(){ if (LOCKED()) return; clearTimeout(saveTimer); const r = await call('saveTrip', {trip:tripBody()}); TRIP.files = mergeFiles(r.trip.files); }
+// 存檔結果：伺服器說這個畫面是舊的（別台裝置已經改過）→ 換成伺服器的最新版
+function afterSave(r){ if (!r || !r.trip || !TRIP || r.trip.id !== TRIP.id) return;
+  if (r.trip.stale) { const f = mergeFiles(r.trip.files); TRIP = r.trip; delete TRIP.stale; TRIP.files = f; TRIP.items ||= []; TRIP.kosai ||= []; render(); toast('另一台裝置有更新，已換成最新內容（剛才這台的修改沒存，請再改一次）', 6000); return; }
+  TRIP.rev = r.trip.rev; TRIP.files = mergeFiles(r.trip.files); }
+function save(){ if (LOCKED()) return; clearTimeout(saveTimer); saveTimer = setTimeout(async () => { try { afterSave(await call('saveTrip', {trip:tripBody()})); } catch(e){ toast('儲存失敗：'+e.message); } }, 500); }
+async function saveNow(){ if (LOCKED()) return; clearTimeout(saveTimer); afterSave(await call('saveTrip', {trip:tripBody()})); }
+// 切回這個 App（手機↔電腦輪流用）→ 先抓最新版，避免舊畫面把別台刪掉的東西存回去
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !TRIP || !TRIP.id || $('#sheet.on')) return;
+  try { const t = (await call('getTrip', {id:TRIP.id})).trip; if (TRIP && t && t.id === TRIP.id && (+t.rev||0) > (+TRIP.rev||0)) { clearTimeout(saveTimer); const f = mergeFiles(t.files); TRIP = t; TRIP.files = f; TRIP.items ||= []; TRIP.kosai ||= []; render(); toast('已更新成最新內容', 2500); } } catch(e){}
+});
 
 /* ----- 檢查 ----- */
 function checks(){
@@ -477,7 +487,7 @@ async function delFilesNow(fids){
   try {
     await saveNow();
     const r = await call('deleteFiles', {id:TRIP.id, fids});
-    TRIP.files = mergeFiles(r.trip.files); render(); toast(`✓ 已刪除 ${fids.length} 個檔案`);
+    TRIP.files = mergeFiles(r.trip.files); TRIP.rev = r.trip.rev; render(); toast(`✓ 已刪除 ${fids.length} 個檔案`);
   } catch(e){
     TRIP.files = keepFiles; TRIP.items = JSON.parse(keepItems); render();
     toast('刪除失敗：' + e.message + (/unknown action/.test(e.message) ? '（伺服器還是舊版，請在 GAS 執行 refreshCode）' : ''), 6000);
