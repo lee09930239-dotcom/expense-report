@@ -9,7 +9,7 @@
  * 進階服務：Drive API (v3) 需開啟。
  */
 
-const SERVER_VER = '2026-12-13a';   // 改版時更新，並同步 docs/version.json 的 gas
+const SERVER_VER = '2026-12-13b';   // 改版時更新，並同步 docs/version.json 的 gas
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -209,15 +209,27 @@ function lite_(trip) {
 // 一覽用的摘要（名稱／日期／狀態），存在指令碼屬性：開一覽不用再打開每一個 trip.json
 const SUM_KEYS = ['id', 'name', 'kind', 'start', 'end', 'updated', 'status'];
 function putSum_(t) { const o = {}; SUM_KEYS.forEach(k => o[k] = t[k] == null ? '' : t[k]); PropertiesService.getScriptProperties().setProperty('TS_' + t.id, JSON.stringify(o)); return o; }
+// 資料夾裡如果有兩個 trip.json（同時存檔時 Drive 偶爾會多建一個），讀寫會輪流打到不同檔案 → 刪掉的東西又出現。
+// 一律用內容最新（updated／rev 最大）的那個，其他的移到垃圾桶
+function tripJsonFile_(folder) {
+  const it = folder.getFilesByName('trip.json'), all = [];
+  while (it.hasNext()) all.push(it.next());
+  if (all.length <= 1) return all[0] || null;
+  const score = f => { try { const t = JSON.parse(f.getBlob().getDataAsString('UTF-8')); return [+t.rev || 0, String(t.updated || '')]; } catch (e) { return [-1, '']; } };
+  const sc = all.map(f => ({ f: f, s: score(f) }));
+  sc.sort((a, b) => (b.s[0] - a.s[0]) || b.s[1].localeCompare(a.s[1]) || (b.f.getLastUpdated() - a.f.getLastUpdated()));
+  sc.slice(1).forEach(x => { try { x.f.setTrashed(true); } catch (e) {} });
+  return sc[0].f;
+}
 function loadTrip_(id) {
-  const f = tripFolder_(id).getFilesByName('trip.json');
-  return JSON.parse(f.next().getBlob().getDataAsString('UTF-8'));
+  const f = tripJsonFile_(tripFolder_(id));
+  return JSON.parse(f.getBlob().getDataAsString('UTF-8'));
 }
 function writeTrip_(trip) {
   const folder = tripFolder_(trip.id);
-  const it = folder.getFilesByName('trip.json');
+  const f = tripJsonFile_(folder);
   const json = JSON.stringify(trip);
-  if (it.hasNext()) it.next().setContent(json); else folder.createFile('trip.json', json, MimeType.PLAIN_TEXT);
+  if (f) f.setContent(json); else folder.createFile('trip.json', json, MimeType.PLAIN_TEXT);
   try { putSum_(trip); } catch (e) {}
 }
 function listTrips_() {
