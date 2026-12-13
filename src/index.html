@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-13b';
+const APP_VER = '2026-12-13c';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -945,6 +945,16 @@ async function dropDupFiles(){
     if ((f.md5 && seenMd5[f.md5]) || ks.some(k => seenKey[k])) { drop.push(f.fid); continue; }
     if (f.md5) seenMd5[f.md5] = 1; ks.forEach(k => seenKey[k] = 1);
   }
+  // 同一段路線的地圖（起訖站一樣）：同一筆明細掛了兩張、或沒配到又跟已配的一樣 → 只留一張
+  { const rk = f => { const a = f.ai||{}; return a.doc_type === 'route_search' && a.from && a.to ? normSt(a.from) + '>' + normSt(a.to) : ''; };
+    const byFid = {}; TRIP.files.forEach(f => byFid[f.fid] = f);
+    const usedKeys = new Set();
+    TRIP.items.forEach(it => { const seen = {};
+      (it.fids||[]).forEach(fid => { const f = byFid[fid]; const k = f && rk(f); if (!k) return;
+        if (seen[k] && !drop.includes(fid) && !TRIP.items.some(o => o !== it && (o.fids||[]).includes(fid))) drop.push(fid); seen[k] = 1; usedKeys.add(k); }); });
+    const used = new Set(TRIP.items.flatMap(it => it.fids||[])), loose = {};
+    TRIP.files.forEach(f => { const k = rk(f); if (!k || used.has(f.fid) || drop.includes(f.fid)) return;
+      if (usedKeys.has(k) || loose[k]) drop.push(f.fid); else loose[k] = 1; }); }
   if (!drop.length) return 0;
   TRIP.files = TRIP.files.filter(f => !drop.includes(f.fid));
   TRIP.items.forEach(it => it.fids = (it.fids||[]).filter(x => !drop.includes(x)));
