@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-13c';
+const APP_VER = '2026-12-17a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -1400,7 +1400,7 @@ function imageToCanvas(b64, mime, ai){
       const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
       x.translate(c.width/2, c.height/2); x.rotate(rot * Math.PI / 180);
       x.drawImage(img, sx, sy, sw, sh, -sw*k/2, -sh*k/2, sw*k, sh*k);
-      res(ai && ai.is_photo ? (c2 => (scanLook(c2), c2))(trimDark(c)) : c);
+      res(ai && ai.is_photo ? (c2 => (scanLook(c2), c2))(trimDark(c)) : trimWhite(c));
     };
     img.onerror = () => rej(new Error('圖片無法開啟（iPhone HEIC 請用 Safari 或先轉 JPG）'));
     img.src = `data:${mime};base64,${b64}`;
@@ -1440,13 +1440,28 @@ function scanLook(c){
   x.putImageData(d, 0, 0);
 }
 // 去掉 PDF 頁面四周大片空白（Yahoo 印出來左右很空）
+// 裁掉四周留白：頁首列印日期、頁尾網址這種「離主體很遠的一行小字」也一起裁掉，讓主體放大
 function trimWhite(c){
   const x = c.getContext('2d'), w = c.width, h = c.height, d = x.getImageData(0, 0, w, h).data;
-  const ink = (i) => d[i] < 235 || d[i+1] < 235 || d[i+2] < 235;
-  let t = h, b = -1, l = w, r = -1;
-  for (let y=0; y<h; y+=3) for (let xx=0; xx<w; xx+=3) if (ink((y*w + xx)*4)) { if (y<t) t=y; if (y>b) b=y; if (xx<l) l=xx; if (xx>r) r=xx; }
-  if (b < 0) return c;
-  const pad = 20; t = Math.max(0, t-pad); l = Math.max(0, l-pad); b = Math.min(h, b+pad); r = Math.min(w, r+pad);
+  const ink = (i) => d[i] < 225 || d[i+1] < 225 || d[i+2] < 225, S = 2;
+  const rows = new Array(h).fill(0), cols = new Array(w).fill(0);
+  for (let y=0; y<h; y+=S) for (let xx=0; xx<w; xx+=S) if (ink((y*w + xx)*4)) { rows[y]++; cols[xx]++; }
+  // 把有墨的列分成一段一段（中間空白超過頁高 2% 就斷開）
+  const bands = (arr, len, gap) => { const out = []; let st = -1, last = -1;
+    for (let i=0; i<len; i+=S) if (arr[i] > 1) { if (st < 0 || i - last > gap) { if (st >= 0) out.push([st, last]); st = i; } last = i; }
+    if (st >= 0) out.push([st, last]); return out; };
+  let rb = bands(rows, h, h*0.02);
+  if (!rb.length) return c;
+  // 頭尾那段很薄（< 頁高 2.5%）而且離主體很遠（> 頁高 3%）→ 當成頁首／頁尾，丟掉
+  const thin = b => (b[1]-b[0]) < h*0.025;
+  while (rb.length > 1 && thin(rb[0]) && rb[1][0] - rb[0][1] > h*0.03) rb.shift();
+  while (rb.length > 1 && thin(rb[rb.length-1]) && rb[rb.length-1][0] - rb[rb.length-2][1] > h*0.03) rb.pop();
+  let t = rb[0][0], b = rb[rb.length-1][1];
+  // 左右：只看留下來那幾段的列
+  cols.fill(0); for (let y=t; y<=b; y+=S) for (let xx=0; xx<w; xx+=S) if (ink((y*w + xx)*4)) cols[xx]++;
+  const cb = bands(cols, w, w*0.5); let l = cb.length ? cb[0][0] : 0, r = cb.length ? cb[cb.length-1][1] : w;
+  const pad = 16; t = Math.max(0, t-pad); l = Math.max(0, l-pad); b = Math.min(h, b+pad); r = Math.min(w, r+pad);
+  if (r - l < 40 || b - t < 40) return c;
   const o = document.createElement('canvas'); o.width = r-l; o.height = b-t; o.getContext('2d').drawImage(c, l, t, r-l, b-t, 0, 0, r-l, b-t);
   return o;
 }
@@ -1455,7 +1470,7 @@ function trimWhite(c){
 const A4 = { p:[1240,1754], l:[1754,1240] };
 function newPage(orient='p', k=1){ const [w,h] = A4[orient].map(v => Math.round(v*k)), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,w,h); return {c, x, orient, hi: k > 1}; }
 function fitDraw(pg, src, X, Y, W, H, frame=true){
-  const k = Math.min(W/src.width, H/src.height, 2.2), w = src.width*k, h = src.height*k, x = X + (W-w)/2, y = Y + (H-h)/2;
+  const k = Math.min(W/src.width, H/src.height, 3.5), w = src.width*k, h = src.height*k, x = X + (W-w)/2, y = Y + (H-h)/2;
   pg.x.drawImage(src, x, y, w, h);
   if (frame) { pg.x.strokeStyle = '#c9d0d8'; pg.x.lineWidth = 2; pg.x.strokeRect(x, y, w, h); }
 }
@@ -1505,7 +1520,7 @@ const strHash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h 
 const urlToCanvas = u => new Promise((res, rej) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); res(c); }; im.onerror = rej; im.src = u; });
 // 一個檔案 → 處理好的頁面（裁切、轉正、掃描效果）；同一張、裁切設定沒變就用上次的
 async function fileCanvases(T, f){
-  const a = f.ai || {}, k = 'f2|' + f.fid + '|' + strHash(JSON.stringify([a.box, a.rotate, a.is_photo, f.mime]));
+  const a = f.ai || {}, k = 'f3|' + f.fid + '|' + strHash(JSON.stringify([a.box, a.rotate, a.is_photo, f.mime]));
   const hit = await PCACHE.get(k);
   if (hit && hit.length) { try { return await Promise.all(hit.map(urlToCanvas)); } catch(e){} }
   const r = await callRetry('getFile', {id:T.id, fid:f.fid, small:true});
