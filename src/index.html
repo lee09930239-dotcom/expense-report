@@ -392,7 +392,11 @@ function setActualYen(it, y){ if (!(+y > 0) || !it.currency || it.currency === '
 function payInfo(){
   const pad = n => String(n).padStart(2,'0'), f = d => `${d.getMonth()+1}/${d.getDate()}`;
   const wd = d => '日一二三四五六'[d.getDay()];
-  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), day = t.getDate();
+  // 起算日 = max(今天, 出差結束日的下一個上班日)：出差結束前不能提報
+  const today = new Date(); today.setHours(0,0,0,0);
+  let t = today;
+  if (TRIP && TRIP.end) { const e = new Date(TRIP.end + 'T00:00:00'); e.setDate(e.getDate()+1); while (e.getDay() === 0 || e.getDay() === 6) e.setDate(e.getDate()+1); if (e > t) t = e; }
+  const y = t.getFullYear(), m = t.getMonth(), day = t.getDate();
   let pay, last;
   if (day <= 5)       { pay = new Date(y, m+1, 5);  last = new Date(y, m, 5); }
   else if (day <= 20) { pay = new Date(y, m+1, 20); last = new Date(y, m, 20); }
