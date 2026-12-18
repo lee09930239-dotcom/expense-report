@@ -41,12 +41,16 @@ function src_() {
     const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
     if (r.getResponseCode() === 200) s = r.getContentText('UTF-8');
   } catch (e) {}
-  const bak = backupFile_();
   if (s && s.indexOf('SERVER_VER') >= 0) {
     if (s.length < 95000) cache.put('SRC', s, GH.ttl);
-    if (bak.getBlob().getDataAsString('UTF-8') !== s) bak.setContent(s);
+    // 雲端硬碟備份：內容有變才更新（原本每 5 分鐘都讀一次雲端硬碟，慢）
+    const props = PropertiesService.getScriptProperties(), h = String(s.length) + s.slice(-40);
+    if (props.getProperty('SRC_BAK_HASH') !== h) {
+      try { backupFile_().setContent(s); props.setProperty('SRC_BAK_HASH', h); } catch (e) { console.warn('backup ' + e); }
+    }
     return s;
   }
+  const bak = backupFile_();
   s = bak.getBlob().getDataAsString('UTF-8');            // GitHub 連不到時用上一次的版本
   if (!s) throw new Error('GitHub 讀不到程式，也沒有備份');
   return s;
