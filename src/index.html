@@ -121,7 +121,7 @@ a{color:var(--acc)}
 <div id="toast"></div>
 <script>
 /* ===== 版本 ===== */
-const APP_VER = '2026-12-04a';
+const APP_VER = '2026-12-18a';
 const PAGES = 'https://lee09930239-dotcom.github.io/expense-report/';
 
 /* ===== 規則 ===== */
@@ -222,7 +222,10 @@ async function viewList(){
   $('#chkup').onclick = () => checkUpdate(true);
   $('#routes').onclick = routesSheet;
   try {
+    // 先秀上次的清單（立刻有畫面），再讀最新的
+    try { const oc = JSON.parse(ls.get('exp_trips_cache') || 'null'); if (oc && oc.length) { $('#list').innerHTML = '<div class="mut" style="margin:0 4px 8px">先顯示上次的清單，更新中…</div>' + oc.map(t => `<div class="card trip" data-id="${esc(t.id)}"><div class="ic">${t.kind==='overseas'?'✈️':'🚄'}</div><div class="t"><b>${esc(t.name)}</b><span class="mut">${esc(t.start)} ～ ${esc(t.end)}</span></div></div>`).join(''); $$('.trip').forEach(el => el.onclick = () => openTrip(el.dataset.id)); } } catch (e) {}
     const r = await call('listTrips');
+    try { ls.set('exp_trips_cache', JSON.stringify(r.trips.map(t => ({id:t.id, name:t.name, start:t.start, end:t.end, kind:t.kind})))); } catch (e) {}
     const draw = () => {
       const on = SEL && SEL.kind==='trips';
       $('#list').innerHTML = r.trips.length ? r.trips.map(t => `<div class="card trip ${t.status?'st-'+t.status:''} ${on&&SEL.ids.has(t.id)?'picked':''}" data-id="${esc(t.id)}">
