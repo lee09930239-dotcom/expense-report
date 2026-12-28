@@ -10,6 +10,7 @@
  */
 
 const SERVER_VER = '2026-12-13b';   // 改版時更新，並同步 docs/version.json 的 gas
+const STOPPED = true;   // 停用中（2026-12-28）。恢復時改成 false，約 5 分鐘後生效
 const ROOT_NAME = '経費精算';
 const GEMINI_MODEL = 'gemini-3.8-flash';   // 被下架時會自動換新型號
 const MEISAI_FIRST_ROW = 10, MEISAI_LAST_ROW = 26;   // 明細表可填 17 列
@@ -39,6 +40,7 @@ function doGet() {
 
 // GitHub Pages 版前端用：fetch(POST, text/plain)
 function doPost(e) {
+  if (STOPPED) return ContentService.createTextOutput(JSON.stringify({ ok: false, error: '這個工具已停用（2026-12-28），需要的人請聯絡營業部' })).setMimeType(ContentService.MimeType.JSON);
   let out;
   try { const req = JSON.parse(e.postData.contents); out = api(req.action, req.payload, req.code); }
   catch (err) { out = { ok: false, error: String(err && err.message || err) }; }
